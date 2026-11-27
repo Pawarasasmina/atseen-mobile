@@ -15,6 +15,9 @@
   verified?: boolean;
   lastSeenAt?: string | null;
   activeStatus?: ActiveStatus | null;
+  atSeenActive?: boolean;
+  statusLine?: string;
+  personalLine?: string;
 };
 
 export type ActiveStatus = {
@@ -26,7 +29,7 @@ export type ActiveStatus = {
   expiresAt?: string | null;
 };
 
-export type Session = { accessToken: string; user: User };
+export type Session = { accessToken: string; refreshToken?: string; user: User };
 
 export type SeenComment = { id: string; text: string; createdAt?: string; author?: User; parentCommentId?: string | null; reactionCount?: number; reactionBreakdown?: Record<string, number>; topReactions?: string[]; viewerReaction?: string | null; viewerSaved?: boolean; replies?: SeenComment[] };
 export type Engagement = { reactionCount?: number; reactionBreakdown?: Record<string, number>; topReactions?: string[]; commentCount?: number; shareCount?: number; saveCount?: number; viewCount?: number; viewerReaction?: string | null; viewerShared?: boolean; viewerSaved?: boolean; comments?: SeenComment[] };
@@ -113,6 +116,7 @@ export type Message = {
   id: string;
   clientMessageId?: string | null;
   senderId?: string;
+  sender?: User | null;
   recipientId?: string;
   body?: string;
   mediaType?: string;
@@ -140,7 +144,7 @@ export type Message = {
 };
 
 export type ChatGift = { id: string; name: string; imageUrl?: string; stars: number; receivedCount?: number };
-export type MessageGroup = { id: string; name: string; description?: string; avatarUrl?: string; members?: User[]; admins?: string[]; createdBy?: string; unreadCount?: number; archived?: boolean; muted?: boolean; lastMessage?: Message; permissions?: { editGroupInfo?: string; addMembers?: string } };
+export type MessageGroup = { id: string; name: string; description?: string; avatarUrl?: string; members?: User[]; admins?: string[]; createdBy?: string; unreadCount?: number; archived?: boolean; muted?: boolean; pinned?: boolean; manualUnread?: boolean; lastMessage?: Message; permissions?: { editGroupInfo?: string; addMembers?: string } };
 
 export type Conversation = {
   id: string;
@@ -150,6 +154,8 @@ export type Conversation = {
   status?: 'ACTIVE' | 'REQUEST' | 'DECLINED' | string;
   archived?: boolean;
   muted?: boolean;
+  pinned?: boolean;
+  manualUnread?: boolean;
   requestReceived?: boolean;
   directAccessWindow?: DirectAccessWindow | null;
   isUnanswered?: boolean;
