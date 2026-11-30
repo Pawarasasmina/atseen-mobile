@@ -4,16 +4,17 @@ import { Ionicons } from '@expo/vector-icons';
 import { api, resolveMediaUrl } from '../services/api';
 import { colors } from '../theme';
 import type { Engagement, SeenComment } from '../types';
+import { WALL_REACTIONS } from '../reactionSet';
 
-export const reactions = [
-  { key: 'LIKE', label: 'Support', icon: '🤝' },
+const reactionMetadata = [
+  { key: 'SEE_YOU', label: 'I see you', icon: '👁️' },
   { key: 'LOVE', label: 'Love', icon: '❤️' },
   { key: 'FIRE', label: 'Fire', icon: '🔥' },
-  { key: 'CLAP', label: 'Clap', icon: '👏' },
-  { key: 'LAUGH', label: 'Laugh', icon: '😂' },
-  { key: 'SEE_YOU', label: 'I see you', icon: '👁️' },
-  { key: 'WOW', label: 'Surprised', icon: '😮' },
   { key: 'TEARY', label: 'Moved', icon: '🥹' },
+  { key: 'LAUGH', label: 'Laugh', icon: '😂' },
+  { key: 'LIKE', label: 'Support', icon: '🤝' },
+  { key: 'CLAP', label: 'Clap', icon: '👏' },
+  { key: 'WOW', label: 'Surprised', icon: '😮' },
   { key: 'ADMIRE', label: 'Adore', icon: '😍' },
   { key: 'SAD', label: 'Sad', icon: '😢' },
   { key: 'HUG', label: 'Hug', icon: '🫂' },
@@ -22,10 +23,15 @@ export const reactions = [
   { key: 'HUNDRED', label: 'One hundred', icon: '💯' },
   { key: 'SPARKLES', label: 'Sparkles', icon: '✨' },
 ] as const;
+export const reactions = reactionMetadata.map((reaction, index) => ({ ...reaction, icon: WALL_REACTIONS[index] }));
+
+function ReactionMark({ icon, size, style }: { icon: string; size: number; style?: object }) {
+  return <Text style={[style, { fontSize: size }]}>{icon}</Text>;
+}
 
 export function ReactionSummary({ engagement }: { engagement: Engagement }) {
   const keys = (engagement.topReactions?.length ? engagement.topReactions : ['LIKE']).slice(0, 3);
-  return <View style={summaryStyles.row}>{keys.map((key, index) => <View key={`${key}-${index}`} style={[summaryStyles.bubble, index > 0 && summaryStyles.overlap]}><Text style={summaryStyles.icon}>{reactions.find((item) => item.key === key)?.icon || '🤝'}</Text></View>)}<Text style={[summaryStyles.count, engagement.viewerReaction ? summaryStyles.selected : null]}>{engagement.reactionCount || 0}</Text></View>;
+  return <View style={summaryStyles.row}>{keys.map((key, index) => { const icon = reactions.find((item) => item.key === key)?.icon || '🤝'; return <View key={`${key}-${index}`} style={[summaryStyles.bubble, index > 0 && summaryStyles.overlap]}><ReactionMark icon={icon} size={13} style={summaryStyles.icon} /></View>; })}<Text style={[summaryStyles.count, engagement.viewerReaction ? summaryStyles.selected : null]}>{engagement.reactionCount || 0}</Text></View>;
 }
 
 type Props = { accessToken: string; engagement: Engagement; id: string; inlineComments?: boolean; mode: 'comments' | 'reactions' | null; onClose: () => void; onUpdate: (engagement: Engagement) => void; title?: string };
@@ -89,7 +95,7 @@ export function EngagementSheet({ accessToken, engagement, id, inlineComments = 
             const selected = engagement.viewerReaction === reaction.key;
             const count = engagement.reactionBreakdown?.[reaction.key] || 0;
             return <Pressable accessibilityLabel={`${selected ? 'Remove' : 'React with'} ${reaction.label}`} disabled={Boolean(busy)} key={reaction.key} onPress={() => chooseReaction(reaction.key)} style={[styles.reaction, selected && styles.reactionSelected]}>
-              {busy === reaction.key ? <ActivityIndicator color={colors.blue} size="small" /> : <Text style={styles.emoji}>{reaction.icon}</Text>}
+              {busy === reaction.key ? <ActivityIndicator color={colors.blue} size="small" /> : <ReactionMark icon={reaction.icon} size={29} style={styles.emoji} />}
               <Text style={[styles.reactionCount, selected && styles.reactionCountSelected, !count && styles.hiddenCount]}>{count || '•'}</Text>
             </Pressable>;
           })}

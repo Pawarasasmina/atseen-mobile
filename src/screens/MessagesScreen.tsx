@@ -3,9 +3,13 @@ import { ActivityIndicator, Alert, FlatList, Image, KeyboardAvoidingView, Modal,
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
-import Svg, { Line, Path, Rect } from 'react-native-svg';
+import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import * as ImagePicker from 'expo-image-picker';
 import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
+import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
+import { VideoView, useVideoPlayer } from 'expo-video';
+import * as Clipboard from 'expo-clipboard';
+import { WALL_QUICK_REACTIONS, WALL_REACTIONS } from '../reactionSet';
 import { Avatar } from '../components/Avatar';
 import { BottomNav } from '../components/BottomNav';
 import { ScreenState, SkeletonRows } from '../components/ScreenState';
@@ -29,7 +33,27 @@ const INBOX_FILTERS: { id: InboxFilter; icon: keyof typeof Ionicons.glyphMap; la
   { id: 'dream', icon: 'star-outline', label: 'Dream keepers', subtitle: 'they backed your dream', creatorOnly: true },
 ];
 
-const MAX_VOICE_SECONDS = 300;
+const MAX_VOICE_SECONDS = 60;
+const sameReaction = (left?: string | null, right?: string | null) => String(left || '').replace(/[\uFE0E\uFE0F]/g, '') === String(right || '').replace(/[\uFE0E\uFE0F]/g, '');
+const conversationMessageCache = new Map<string, Message[]>();
+
+function WallEyeReaction({ size = 24 }: { size?: number }) {
+  return <Svg aria-hidden height={size * 0.64} viewBox="0 0 64 40" width={size}><Path d="M2 20C14 3 50 3 62 20C50 37 14 37 2 20Z" fill={colors.text} /><Circle cx={32} cy={20} fill={colors.bg} r={8.5} /></Svg>;
+}
+
+function MessageReactionGlyph({ emoji, size, textStyle }: { emoji: string; size: number; textStyle: object }) {
+  return sameReaction(emoji, '👁') ? <WallEyeReaction size={size} /> : <Text style={textStyle}>{emoji}</Text>;
+}
+
+function conversationCacheKey(userId: string, directAccessWindowId?: string | null) {
+  return `${userId}:${directAccessWindowId || 'standard'}`;
+}
+
+function cacheConversationMessages(key: string, messages: Message[]) {
+  conversationMessageCache.delete(key);
+  conversationMessageCache.set(key, messages);
+  if (conversationMessageCache.size > 50) conversationMessageCache.delete(conversationMessageCache.keys().next().value as string);
+}
 
 function clock(seconds = 0) {
   const rounded = Math.max(0, Math.floor(seconds));
@@ -157,22 +181,84 @@ function VoiceBubble({ audio, mine }: { audio?: Message['audio']; mine: boolean 
 }
 
 function VideoBubble({ video, mine }: { video?: Message['video']; mine: boolean }) {
-  return <View style={[styles.videoBubble, mine && styles.videoBubbleMine]}>
-    <View style={[styles.videoIcon, mine && styles.videoIconMine]}><Ionicons color={mine ? colors.bg : colors.blue} name="videocam" size={18} /></View>
-    <View style={styles.videoCopy}>
-      <Text style={[styles.videoTitle, mine && styles.videoTitleMine]}>Video note</Text>
-      <Text style={[styles.mediaDuration, mine && styles.mediaDurationMine]}>{video?.duration ? clock(video.duration) : 'Ready to view'}</Text>
-    </View>
-  </View>;
+  const source = video?.url ? { uri: resolveMediaUrl(video.url) } : null;
+  const player = useVideoPlayer(source, (instance) => { instance.loop = false; });
+  const [playing, setPlaying] = useState(false);
+  const toggle = () => {
+    if (!source) return;
+    if (playing) player.pause();
+    else {
+      if (player.currentTime >= Math.max(0, player.duration - .15)) player.currentTime = 0;
+      player.play();
+    }
+    setPlaying((current) => !current);
+  };
+  return <Pressable accessibilityLabel={playing ? 'Pause video circle' : 'Play video circle'} onPress={toggle} style={styles.videoCircleBubble}>
+    <VideoView contentFit="cover" nativeControls={false} player={player} style={styles.videoCircleMedia} surfaceType="textureView" />
+    <View style={styles.videoCirclePlay}><Ionicons color="#FFF" name={playing ? 'pause' : 'play'} size={25} /></View>
+    <View style={styles.videoCircleDuration}><Text style={styles.videoCircleDurationText}>{clock(video?.duration || 0)}</Text></View>
+  </Pressable>;
+}
+
+function VideoCircleRecorder({ busy, onClose, onSend, visible }: { busy: boolean; onClose: () => void; onSend: (asset: ImagePicker.ImagePickerAsset) => Promise<void>; visible: boolean }) {
+  const [asset, setAsset] = useState<ImagePicker.ImagePickerAsset | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const recordingStartedAt = useRef(0);
+  const cameraRef = useRef<CameraView>(null);
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const [microphonePermission, requestMicrophonePermission] = useMicrophonePermissions();
+  const player = useVideoPlayer(asset?.uri ? { uri: asset.uri } : null, (instance) => { instance.loop = true; });
+  useEffect(() => {
+    if (!visible) { player.pause(); setPlaying(false); setAsset(null); setRecording(false); setRecordingSeconds(0); return; }
+    if (!cameraPermission?.granted) void requestCameraPermission();
+    if (!microphonePermission?.granted) void requestMicrophonePermission();
+  }, [cameraPermission?.granted, microphonePermission?.granted, player, requestCameraPermission, requestMicrophonePermission, visible]);
+  useEffect(() => {
+    if (!recording) return undefined;
+    const timer = setInterval(() => setRecordingSeconds((current) => Math.min(60, current + 1)), 1000);
+    return () => clearInterval(timer);
+  }, [recording]);
+  const record = async () => {
+    if (!cameraPermission?.granted || !microphonePermission?.granted) {
+      const [cameraResult, microphoneResult] = await Promise.all([requestCameraPermission(), requestMicrophonePermission()]);
+      if (!cameraResult.granted || !microphoneResult.granted) return Alert.alert('Camera and microphone needed', 'Allow access to record a video circle.');
+    }
+    if (!cameraRef.current || recording) return;
+    setAsset(null);
+    setPlaying(false);
+    setRecordingSeconds(0);
+    recordingStartedAt.current = Date.now();
+    setRecording(true);
+    try {
+      const result = await cameraRef.current.recordAsync({ maxDuration: 60 });
+      if (result?.uri) setAsset({ uri: result.uri, type: 'video', width: 0, height: 0, fileName: uploadName(result.uri, 'video-circle', Platform.OS === 'ios' ? 'mov' : 'mp4'), mimeType: Platform.OS === 'ios' ? 'video/quicktime' : 'video/mp4', duration: Math.max(1000, Date.now() - recordingStartedAt.current) });
+    } catch (error) { Alert.alert('Recording failed', error instanceof Error ? error.message : 'Could not record the video circle.'); }
+    finally { setRecording(false); }
+  };
+  const stopRecording = () => { cameraRef.current?.stopRecording(); };
+  const toggle = () => {
+    if (!asset) return;
+    if (playing) player.pause(); else player.play();
+    setPlaying((current) => !current);
+  };
+  const remove = () => { player.pause(); setPlaying(false); setAsset(null); setRecordingSeconds(0); };
+  const recordAgain = () => { remove(); setTimeout(() => void record(), 250); };
+  const durationSeconds = asset?.duration ? asset.duration > 600 ? asset.duration / 1000 : asset.duration : 0;
+  const ready = Boolean(cameraPermission?.granted && microphonePermission?.granted);
+  return <Modal animationType="fade" transparent visible={visible} onRequestClose={() => !busy && !recording && onClose()}><View style={styles.videoRecorderModal}><Pressable disabled={busy || recording} onPress={onClose} style={styles.voiceRecorderCancel}><Text style={styles.voiceRecorderCancelText}>Cancel</Text></Pressable><Text style={styles.voiceRecorderTitle}>Video circle</Text><Text style={styles.voiceRecorderHint}>{asset ? 'Ready to send' : recording ? 'Recording · up to 60s' : 'Tap to record · up to 60s'}</Text><Pressable accessibilityLabel={asset ? playing ? 'Pause video preview' : 'Play video preview' : recording ? 'Stop video recording' : 'Start video recording'} disabled={busy || !ready} onPress={asset ? toggle : recording ? stopRecording : () => void record()} style={styles.videoRecorderCircle}>{asset ? <VideoView contentFit="cover" nativeControls={false} player={player} style={styles.videoRecorderPreview} surfaceType="textureView" /> : ready ? <CameraView facing="front" mirror mode="video" mute={false} ref={cameraRef} style={styles.videoRecorderPreview} videoBitrate={1500000} /> : <View style={styles.videoRecorderPlaceholder}><ActivityIndicator color={colors.blue} /></View>}{asset ? <View style={styles.videoRecorderPlay}><Ionicons color="#FFF" name={playing ? 'pause' : 'play'} size={29} /></View> : null}{recording ? <View style={styles.videoRecordingRing} /> : null}</Pressable><Text style={styles.videoRecorderTime}>{clock(asset ? durationSeconds : recordingSeconds)}</Text>{asset ? <View style={styles.voicePreviewActions}><Pressable accessibilityLabel="Delete video circle" disabled={busy} onPress={remove} style={styles.voicePreviewIcon}><Ionicons color="#F17878" name="trash-outline" size={21} /></Pressable><Pressable accessibilityLabel="Record video circle again" disabled={busy} onPress={recordAgain} style={styles.voicePreviewIcon}><Ionicons color={colors.blue} name="refresh-outline" size={21} /></Pressable><Pressable accessibilityLabel="Send video circle" disabled={busy} onPress={() => void onSend(asset)} style={styles.voicePreviewSendIcon}>{busy ? <ActivityIndicator color={colors.bg} size="small" /> : <Ionicons color={colors.bg} name="send" size={21} />}</Pressable></View> : <Pressable accessibilityLabel={recording ? 'Stop video recording' : 'Start video recording'} disabled={!ready} onPress={recording ? stopRecording : () => void record()} style={[styles.videoRecorderButton, recording && styles.videoRecorderStop]}><Ionicons color={colors.bg} name={recording ? 'stop' : 'videocam'} size={27} /></Pressable>}<Text style={styles.voiceRecorderFoot}>Eye to eye — they see you.</Text></View></Modal>;
 }
 
 function VoiceComposer({ disabled, onSend }: { disabled: boolean; onSend: (uri: string, duration: number, waveform: number[]) => Promise<void> }) {
   const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, directory: 'cache', isMeteringEnabled: true });
   const recorderState = useAudioRecorderState(recorder, 120);
-  const [mode, setMode] = useState<'idle' | 'recording' | 'preview' | 'uploading'>('idle');
+  const [mode, setMode] = useState<'idle' | 'ready' | 'recording' | 'preview' | 'uploading'>('idle');
   const [voiceUri, setVoiceUri] = useState('');
   const [duration, setDuration] = useState(0);
   const [waveform, setWaveform] = useState<number[]>([]);
+  const previewPlayer = useAudioPlayer(voiceUri ? { uri: voiceUri } : null, { updateInterval: 150 });
+  const previewStatus = useAudioPlayerStatus(previewPlayer);
 
   useEffect(() => {
     if (mode !== 'recording') return;
@@ -184,6 +270,7 @@ function VoiceComposer({ disabled, onSend }: { disabled: boolean; onSend: (uri: 
         setVoiceUri(recorder.uri || recorderState.url || '');
         setDuration(MAX_VOICE_SECONDS);
         setMode('preview');
+        void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
       }).catch(() => setMode('idle'));
     }
   }, [mode, recorder, recorderState.durationMillis, recorderState.metering, recorderState.url]);
@@ -207,18 +294,26 @@ function VoiceComposer({ disabled, onSend }: { disabled: boolean; onSend: (uri: 
       setMode('idle');
     }
   };
+  const openRecorder = () => {
+    setVoiceUri('');
+    setDuration(0);
+    setWaveform([]);
+    setMode('ready');
+  };
   const stop = async () => {
     try {
       await recorder.stop();
       setVoiceUri(recorder.uri || recorderState.url || '');
       setDuration(Math.max(1, Math.round(recorderState.durationMillis / 1000)));
       setMode('preview');
+      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
     } catch (error) {
       Alert.alert('Recording failed', error instanceof Error ? error.message : 'Could not finish the voice message.');
       setMode('idle');
     }
   };
   const discard = () => {
+    previewPlayer.pause();
     setVoiceUri('');
     setDuration(0);
     setWaveform([]);
@@ -243,10 +338,36 @@ function VoiceComposer({ disabled, onSend }: { disabled: boolean; onSend: (uri: 
       Alert.alert('Voice upload failed', error instanceof Error ? error.message : 'Please retry.');
     }
   };
+  const togglePreview = () => {
+    if (!voiceUri || mode === 'uploading') return;
+    if (previewStatus.playing) previewPlayer.pause();
+    else {
+      if (previewStatus.didJustFinish) void previewPlayer.seekTo(0);
+      previewPlayer.play();
+    }
+  };
+  const recordAgain = async () => {
+    previewPlayer.pause();
+    await start();
+  };
 
-  if (mode === 'recording') return <View style={styles.recordingTray}><View style={styles.recordingDot} /><Text style={styles.recordingTime}>{clock(recorderState.durationMillis / 1000)}</Text><View style={styles.recordingBars}>{(waveform.length ? waveform : [0.18, 0.3, 0.22, 0.4]).map((value, index) => <View key={index} style={[styles.recordingBar, { height: Math.max(5, value * 22) }]} />)}</View><Pressable accessibilityLabel="Stop voice recording" onPress={stop} style={styles.stopButton}><Ionicons color={colors.bg} name="square" size={13} /></Pressable><Pressable accessibilityLabel="Cancel voice recording" onPress={cancelRecording} style={styles.inputIcon}><Ionicons color={colors.faint} name="trash-outline" size={18} /></Pressable></View>;
-  if (mode === 'preview' || mode === 'uploading') return <View style={styles.recordingTray}><Ionicons color={colors.blue} name="mic" size={16} /><Text style={styles.recordingTime}>{clock(duration)}</Text><View style={styles.recordingBars}>{waveform.slice(-18).map((value, index) => <View key={index} style={[styles.recordingBar, { height: Math.max(5, value * 22) }]} />)}</View><Pressable accessibilityLabel="Discard voice message" disabled={mode === 'uploading'} onPress={discard} style={styles.inputIcon}><Ionicons color={colors.faint} name="trash-outline" size={18} /></Pressable><Pressable accessibilityLabel="Send voice message" disabled={mode === 'uploading'} onPress={send} style={styles.sendButtonSmall}>{mode === 'uploading' ? <ActivityIndicator color={colors.bg} size="small" /> : <Ionicons color={colors.bg} name="send" size={15} />}</Pressable></View>;
-  return <Pressable accessibilityLabel="Record voice message" disabled={disabled} onPress={start} style={[styles.inputIcon, disabled && styles.disabled]}><Ionicons color={colors.faint} name="mic-outline" size={20} /></Pressable>;
+  const active = mode !== 'idle';
+  const shownSeconds = mode === 'recording' ? recorderState.durationMillis / 1000 : previewStatus.playing ? previewStatus.currentTime : duration;
+  const shownWaveform = waveform.length ? waveform.slice(-34) : [0.22, 0.42, 0.28, 0.6, 0.34, 0.48, 0.26, 0.55, 0.31, 0.45];
+  return <>
+    <Pressable accessibilityLabel="Open voice recorder" disabled={disabled} onPress={openRecorder} style={[styles.inputIcon, disabled && styles.disabled]}><Ionicons color={colors.faint} name="mic-outline" size={20} /></Pressable>
+    <Modal animationType="fade" transparent visible={active} onRequestClose={mode === 'recording' ? cancelRecording : discard}>
+      <View style={styles.voiceRecorderModal}>
+        <Pressable disabled={mode === 'uploading'} onPress={mode === 'recording' ? cancelRecording : discard} style={styles.voiceRecorderCancel}><Text style={styles.voiceRecorderCancelText}>Cancel</Text></Pressable>
+        <Text style={styles.voiceRecorderTitle}>Voice message</Text>
+        <Text style={styles.voiceRecorderHint}>{mode === 'ready' ? 'Tap to record' : mode === 'recording' ? 'Recording · up to 60 seconds' : 'Ready to send'}</Text>
+        <View style={styles.voiceRecorderWave}>{shownWaveform.map((value, index) => <View key={index} style={[styles.voiceRecorderBar, { height: Math.max(8, value * 38) }]} />)}</View>
+        <Text style={styles.voiceRecorderTime}>{clock(shownSeconds)}</Text>
+        {mode === 'ready' ? <Pressable accessibilityLabel="Start voice recording" onPress={start} style={styles.voiceRecorderButton}><Ionicons color={colors.bg} name="mic" size={31} /></Pressable> : mode === 'recording' ? <Pressable accessibilityLabel="Stop voice recording" onPress={stop} style={[styles.voiceRecorderButton, styles.voiceRecorderButtonLive]}><Ionicons color={colors.bg} name="stop" size={28} /></Pressable> : <><Pressable accessibilityLabel={previewStatus.playing ? 'Pause recording preview' : 'Play recording preview'} disabled={mode === 'uploading'} onPress={togglePreview} style={styles.voiceRecorderButton}>{mode === 'uploading' ? <ActivityIndicator color={colors.bg} /> : <Ionicons color={colors.bg} name={previewStatus.playing ? 'pause' : 'play'} size={31} />}</Pressable><View style={styles.voicePreviewActions}><Pressable accessibilityLabel="Delete voice recording" disabled={mode === 'uploading'} onPress={discard} style={styles.voicePreviewIcon}><Ionicons color="#F17878" name="trash-outline" size={21} /></Pressable><Pressable accessibilityLabel="Record voice message again" disabled={mode === 'uploading'} onPress={() => void recordAgain()} style={styles.voicePreviewIcon}><Ionicons color={colors.blue} name="refresh-outline" size={21} /></Pressable><Pressable accessibilityLabel="Send voice message" disabled={mode === 'uploading'} onPress={send} style={styles.voicePreviewSendIcon}>{mode === 'uploading' ? <ActivityIndicator color={colors.bg} size="small" /> : <Ionicons color={colors.bg} name="send" size={21} />}</Pressable></View></>}
+        <Text style={styles.voiceRecorderFoot}>Voice keeps it human — people hear you.</Text>
+      </View>
+    </Modal>
+  </>;
 }
 
 function InboxIdentityName({ groupName, person }: { groupName?: string; person?: User }) {
@@ -295,6 +416,28 @@ function InboxContextMenu({ conversation, onAction, onClose }: { conversation: C
   return <Modal animationType="fade" transparent visible={Boolean(conversation)} onRequestClose={onClose}><View style={styles.contextRoot}><BlurView experimentalBlurMethod="dimezisBlurView" intensity={38} style={StyleSheet.absoluteFill} tint="dark" /><Pressable onPress={onClose} style={styles.contextOverlay}><View style={styles.contextStack}><Pressable onPress={() => undefined} style={styles.contextPreview}><Avatar size={52} user={conversation?.participant} /><View style={styles.contextPreviewCopy}><Text numberOfLines={1} style={styles.contextName}>{conversation?.group ? conversation.group.name : <><Text style={styles.contextAt}>@</Text>{conversation?.participant?.username || userName(conversation?.participant)}</>}</Text><Text numberOfLines={1} style={styles.contextSnippet}>{preview(conversation?.lastMessage)}</Text></View></Pressable><Pressable onPress={() => undefined} style={styles.contextMenu}><ActionRow label={conversation?.unreadCount ? 'Mark as Read' : 'Mark as Unread'} onPress={() => onAction('read')} prototypeIcon="unread" /><ActionRow label={conversation?.pinned ? 'Unpin' : 'Pin'} onPress={() => onAction('pin')} prototypeIcon="pin" /><ActionRow label={conversation?.muted ? 'Unmute' : 'Mute'} onPress={() => onAction('mute')} prototypeIcon="mute" /><ActionRow label={conversation?.archived ? 'Unarchive' : 'Archive'} onPress={() => onAction('archive')} prototypeIcon="archive" /><ActionRow danger label={conversation?.group ? 'Leave Group' : 'Delete'} onPress={() => onAction('delete')} prototypeIcon="delete" /></Pressable></View></Pressable></View></Modal>;
 }
 
+function AttachmentSheet({ onClose, onDisappear, onGift, onPriority, onVideo, priorityAvailable, visible }: { onClose: () => void; onDisappear: () => void; onGift: () => void; onPriority: () => void; onVideo: () => void; priorityAvailable: boolean; visible: boolean }) {
+  const action = (icon: keyof typeof Ionicons.glyphMap, title: string, subtitle: string, onPress: () => void) => <Pressable key={title} onPress={onPress} style={styles.attachmentRow}><View style={styles.attachmentIcon}><Ionicons color={colors.blue} name={icon} size={20} /></View><View style={styles.attachmentCopy}><Text style={styles.attachmentTitle}>{title}</Text><Text style={styles.attachmentSubtitle}>{subtitle}</Text></View></Pressable>;
+  return <Modal animationType="slide" presentationStyle="overFullScreen" transparent visible={visible} onRequestClose={onClose}><Pressable onPress={onClose} style={styles.attachmentBackdrop}><Pressable onPress={() => undefined} style={styles.attachmentSheet}><View style={styles.sheetHandle} />
+    {action('timer-outline', 'Disappearing message', 'Opens once, then it’s gone', onDisappear)}
+    {action('gift-outline', 'Gift', 'Something that lands', onGift)}
+    {action('videocam-outline', 'Video circle', 'Up to 60 seconds', onVideo)}
+    {priorityAvailable ? action('flash-outline', 'Priority message', 'Direct Access — guaranteed answer', onPriority) : null}
+  </Pressable></Pressable></Modal>;
+}
+
+type DirectAccessOffer = Awaited<ReturnType<typeof api.getDirectAccessOffer>>;
+
+function DirectAccessSheet({ busy, offer, onClose, onConfirm, person, visible }: { busy: boolean; offer: DirectAccessOffer | null; onClose: () => void; onConfirm: (source: 'PAID' | 'PREMIUM_INCLUDED') => void; person: User | undefined; visible: boolean }) {
+  const firstName = userName(person).split(/\s+/)[0] || 'the creator';
+  return <Modal animationType="slide" visible={visible} onRequestClose={onClose}><SafeAreaView style={styles.directOfferScreen}><View style={styles.directOfferHeader}><Pressable onPress={onClose} style={styles.directOfferBack}><Ionicons color={colors.text} name="chevron-back" size={22} /></Pressable><Avatar size={40} user={person} /><View style={styles.chatTitleWrap}><Text style={styles.directOfferName}>{userName(person)}</Text><Text style={styles.directOfferLabel}>Direct Access</Text></View></View><ScrollView contentContainerStyle={styles.directOfferContent}><View style={styles.directOfferHero}><Ionicons color={colors.blue} name="flash" size={24} /><Text style={styles.directOfferTitle}>A private priority conversation</Text><Text style={styles.directOfferLead}>Open a focused 48-hour window with {firstName}.</Text></View>{[
+    ['chatbubble-ellipses-outline', 'A 48-hour private window', `Up to ${offer?.fanMessageLimit || 3} messages from you — a real back-and-forth.`],
+    ['file-tray-full-outline', 'Top of the priority inbox', 'Your message is placed above regular conversations.'],
+    ['time-outline', 'First reply within 48 hours', `${firstName} guarantees a personal reply${offer?.typicalReplyHours ? `, typically within ${offer.typicalReplyHours}h` : ''}.`],
+    ['refresh-outline', 'Returned if unanswered', 'Your coins return automatically when the window expires without a reply.'],
+  ].map(([icon, title, copy]) => <View key={title} style={styles.directOfferFeature}><View style={styles.directOfferFeatureIcon}><Ionicons color={colors.blue} name={icon as keyof typeof Ionicons.glyphMap} size={19} /></View><View style={styles.attachmentCopy}><Text style={styles.directOfferFeatureTitle}>{title}</Text><Text style={styles.directOfferFeatureCopy}>{copy}</Text></View></View>)}</ScrollView><View style={styles.directOfferActions}>{offer?.premiumAllowance?.available ? <Pressable disabled={busy} onPress={() => onConfirm('PREMIUM_INCLUDED')} style={styles.directOfferIncluded}><Text style={styles.directOfferIncludedText}>Use included Premium window</Text></Pressable> : null}<Pressable disabled={busy || !offer?.enabled} onPress={() => onConfirm('PAID')} style={[styles.directOfferButton, (!offer?.enabled || busy) && styles.disabled]}>{busy ? <ActivityIndicator color={colors.bg} /> : <Text style={styles.directOfferButtonText}>Unlock Direct Access · ✦ {Number(offer?.priceStars || 0).toLocaleString()}</Text>}</Pressable>{offer && Number(offer.walletBalance || 0) < Number(offer.priceStars || 0) && !offer.premiumAllowance?.available ? <Text style={styles.directOfferBalance}>Not enough coins in your wallet.</Text> : null}</View></SafeAreaView></Modal>;
+}
+
 function GiftSheet({ busy, gifts, onClose, onSend, visible }: { busy: boolean; gifts: ChatGift[]; onClose: () => void; onSend: (gift: ChatGift) => void; visible: boolean }) {
   return <Modal animationType="slide" presentationStyle="overFullScreen" transparent visible={visible} onRequestClose={onClose}><Pressable onPress={onClose} style={styles.modalBackdrop}><Pressable onPress={() => undefined} style={styles.giftSheet}><View style={styles.sheetHandle} /><View style={styles.filterHead}><View><Text style={styles.filterTitle}>Send a gift</Text><Text style={styles.giftHint}>Choose something that feels right.</Text></View><Pressable onPress={onClose} style={styles.filterClose}><Ionicons color={colors.muted} name="close" size={22} /></Pressable></View><FlatList columnWrapperStyle={styles.giftColumns} contentContainerStyle={styles.giftGrid} data={gifts} keyExtractor={(item) => item.id} numColumns={3} ListEmptyComponent={<Text style={styles.emptyPeople}>No gifts are available right now.</Text>} renderItem={({ item }) => <Pressable disabled={busy} onPress={() => onSend(item)} style={styles.giftCard}>{item.imageUrl ? <Image source={{ uri: resolveMediaUrl(item.imageUrl) }} resizeMode="contain" style={styles.giftArt} /> : <Ionicons color={colors.blue} name="gift-outline" size={34} />}<Text numberOfLines={1} style={styles.giftName}>{item.name}</Text><Text style={styles.giftPrice}>✦ {item.stars.toLocaleString()}</Text></Pressable>} /></Pressable></Pressable></Modal>;
 }
@@ -304,9 +447,14 @@ function TimerSheet({ onClose, onSelect, selected, visible }: { onClose: () => v
   return <Modal animationType="slide" presentationStyle="overFullScreen" transparent visible={visible} onRequestClose={onClose}><Pressable onPress={onClose} style={styles.modalBackdrop}><Pressable onPress={() => undefined} style={styles.timerSheet}><View style={styles.sheetHandle} /><View style={styles.filterHead}><View><Text style={styles.filterTitle}>Disappearing message</Text><Text style={styles.giftHint}>The timer starts when they open it.</Text></View><Pressable onPress={onClose} style={styles.filterClose}><Ionicons color={colors.muted} name="close" size={22} /></Pressable></View>{options.map(([seconds, label]) => <Pressable key={label} onPress={() => { onSelect(seconds); onClose(); }} style={styles.filterRow}><Text style={styles.timerLabel}>{label}</Text>{selected === seconds ? <Ionicons color={colors.blue} name="checkmark" size={20} /> : null}</Pressable>)}<Text style={styles.timerNotice}>Disappearing messages are removed for both people after opening. Recipients may still capture content before it disappears.</Text></Pressable></Pressable></Modal>;
 }
 
-function MessageActionSheet({ item, mine, onAction, onClose }: { item: Message | null; mine: boolean; onAction: (action: 'reply' | 'forward' | 'react' | 'remove' | 'unsend', emoji?: string) => void; onClose: () => void }) {
-  const reactions = ['❤️', '😂', '🔥', '👏', '😮', '😢'];
-  return <Modal animationType="fade" transparent visible={Boolean(item)} onRequestClose={onClose}><Pressable onPress={onClose} style={styles.messageActionOverlay}><View style={styles.messageActionStack}><Pressable onPress={() => undefined} style={styles.reactionPicker}>{reactions.map((emoji) => <Pressable accessibilityLabel={`React ${emoji}`} key={emoji} onPress={() => onAction('react', emoji)} style={styles.reactionChoice}><Text style={styles.reactionChoiceText}>{emoji}</Text></Pressable>)}</Pressable><Pressable onPress={() => undefined} style={styles.messageActionMenu}><ActionRow icon="return-up-back-outline" label="Reply" onPress={() => onAction('reply')} />{item?.mediaType === 'gift' ? null : <ActionRow icon="arrow-redo-outline" label="Forward" onPress={() => onAction('forward')} />}<ActionRow danger icon="trash-outline" label="Remove for me" onPress={() => onAction('remove')} />{mine ? <ActionRow danger icon="close-circle-outline" label="Unsend for everyone" onPress={() => onAction('unsend')} /> : null}</Pressable></View></Pressable></Modal>;
+function MessageActionSheet({ item, mine, onAction, onClose, selectedReaction }: { item: Message | null; mine: boolean; onAction: (action: 'reply' | 'copy' | 'select' | 'forward' | 'delete' | 'react', emoji?: string) => void; onClose: () => void; selectedReaction?: string }) {
+  const [moreReactions, setMoreReactions] = useState(false);
+  useEffect(() => { setMoreReactions(false); }, [item?.id]);
+  const reactions = WALL_QUICK_REACTIONS;
+  const allReactions = WALL_REACTIONS;
+  const deleted = Boolean(item?.deletedAt || item?.deletedForEveryone);
+  const canCopy = Boolean(item?.mediaType === 'text' && item?.body && !deleted && item?.disappearAfterSeconds == null);
+return <Modal animationType="fade" statusBarTranslucent transparent visible={Boolean(item)} onRequestClose={moreReactions ? () => setMoreReactions(false) : onClose}><Pressable onPress={onClose} style={styles.messageActionOverlay}><BlurView intensity={42} tint="dark" style={StyleSheet.absoluteFill} /><View style={[styles.messageActionStack, moreReactions && styles.hiddenActionStack]}><Pressable onPress={() => undefined} style={styles.reactionPicker}>{reactions.map((emoji) => <Pressable accessibilityLabel={`React ${emoji}${selectedReaction === emoji ? ', selected' : ''}`} key={emoji} onPress={() => onAction('react', emoji)} style={[styles.reactionChoice, selectedReaction === emoji && styles.reactionChoiceSelected]}><MessageReactionGlyph emoji={emoji} size={24} textStyle={styles.reactionChoiceText} /></Pressable>)}<Pressable accessibilityLabel="More reactions" onPress={() => setMoreReactions(true)} style={styles.reactionMore}><Ionicons color={colors.muted} name="add" size={25} /></Pressable></Pressable><View style={[styles.messageActionPreview, mine && styles.messageActionPreviewMine]}><Text numberOfLines={4} style={[styles.messageActionPreviewText, mine && styles.messageActionPreviewTextMine]}>{item ? preview(item) : ''}</Text>{item ? <Text style={[styles.messageActionPreviewTime, mine && styles.messageActionPreviewTimeMine]}>{messageClock(item.createdAt)}{mine ? ' ✓✓' : ''}</Text> : null}</View><Pressable onPress={() => undefined} style={styles.messageActionMenu}><ActionRow icon="return-up-back-outline" label="Reply" onPress={() => onAction('reply')} />{canCopy ? <ActionRow icon="copy-outline" label="Copy" onPress={() => onAction('copy')} /> : null}<ActionRow icon="checkmark-circle-outline" label="Select messages" onPress={() => onAction('select')} />{item?.mediaType === 'gift' ? null : <ActionRow icon="arrow-redo-outline" label="Forward" onPress={() => onAction('forward')} />}<ActionRow danger icon="trash-outline" label="Delete" onPress={() => onAction('delete')} /></Pressable></View>{moreReactions ? <Pressable onPress={() => setMoreReactions(false)} style={styles.allReactionsOverlay}><Pressable onPress={() => undefined} style={styles.allReactionsSheet}><View style={styles.allReactionsHandle} /><View style={styles.allReactionsGrid}>{allReactions.map((emoji) => <Pressable accessibilityLabel={`React ${emoji}${selectedReaction === emoji ? ', selected' : ''}`} key={emoji} onPress={() => onAction('react', emoji)} style={[styles.allReactionChoice, selectedReaction === emoji && styles.allReactionChoiceSelected]}><MessageReactionGlyph emoji={emoji} size={30} textStyle={styles.allReactionEmoji} /></Pressable>)}</View><Text style={styles.allReactionsHint}>One reaction — make it yours</Text></Pressable></Pressable> : null}</Pressable></Modal>;
 }
 
 type ConversationOption = 'share' | 'mute' | 'archive' | 'report' | 'delete' | 'block';
@@ -398,7 +546,7 @@ function ConversationConfirmSheet({ busy, firstName, onCancel, onConfirm, type }
   </Modal>;
 }
 
-function ChatModal({ conversation, onClose, onRefresh, presence, session }: { conversation: Conversation | null; onClose: () => void; onRefresh: () => void; presence?: { active_now?: boolean; at_seen?: boolean }; session: Session }) {
+function ChatModal({ conversation, onClose, onRefresh, presence, session }: { conversation: Conversation | null; onClose: () => void; onRefresh: () => void; presence?: { active_now?: boolean; at_seen?: boolean; activeStatus?: User['activeStatus'] }; session: Session }) {
   const insets = useSafeAreaInsets();
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState('');
@@ -406,13 +554,16 @@ function ChatModal({ conversation, onClose, onRefresh, presence, session }: { co
   const [sending, setSending] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState(conversation?.status || 'ACTIVE');
   const [giftOpen, setGiftOpen] = useState(false);
+  const [attachmentOpen, setAttachmentOpen] = useState(false);
+  const [videoRecorderOpen, setVideoRecorderOpen] = useState(false);
   const [gifts, setGifts] = useState<ChatGift[]>([]);
   const [timerOpen, setTimerOpen] = useState(false);
   const [disappearAfterSeconds, setDisappearAfterSeconds] = useState<number | null>(null);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
-  const [forwardMessage, setForwardMessage] = useState<Message | null>(null);
+  const [forwardMessages, setForwardMessages] = useState<Message[]>([]);
   const [disappearingViewer, setDisappearingViewer] = useState<Message | null>(null);
   const [actionMessage, setActionMessage] = useState<{ item: Message; mine: boolean } | null>(null);
+  const [selectedMessageIds, setSelectedMessageIds] = useState<Set<string>>(new Set());
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [muted, setMuted] = useState(Boolean(conversation?.muted));
@@ -421,13 +572,19 @@ function ChatModal({ conversation, onClose, onRefresh, presence, session }: { co
   const [blockedMe, setBlockedMe] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<'delete' | 'block' | null>(null);
+  const [directOffer, setDirectOffer] = useState<DirectAccessOffer | null>(null);
+  const [directOfferOpen, setDirectOfferOpen] = useState(false);
+  const [directOfferBusy, setDirectOfferBusy] = useState(false);
   const [livePresence, setLivePresence] = useState(presence);
   const listRef = useRef<FlatList<Message>>(null);
   const initiallyPositionedRef = useRef('');
+  const openingDisappearingRef = useRef(false);
   const otherId = conversation?.id || '';
   const windowId = conversation?.directAccessWindow?.id || null;
+  const threadKey = conversationCacheKey(otherId, windowId);
   const myId = String(session.user.id || session.user._id || '');
-  const participantStatus = conversation?.participant?.activeStatus?.label || conversation?.participant?.statusLine || '';
+  const participantStatus = livePresence?.activeStatus?.label || conversation?.participant?.activeStatus?.label || conversation?.participant?.statusLine || '';
+  const participantStatusIcon = livePresence?.activeStatus?.emoji || conversation?.participant?.activeStatus?.emoji || '';
   const participantAtSeen = Boolean(livePresence?.at_seen || conversation?.participant?.atSeenActive || /^at seen$/i.test(participantStatus));
   useEffect(() => { setSelectedStatus(conversation?.status || 'ACTIVE'); setMuted(Boolean(conversation?.muted)); setArchived(Boolean(conversation?.archived)); }, [conversation]);
   useEffect(() => { setLivePresence(presence); }, [presence]);
@@ -437,22 +594,43 @@ function ChatModal({ conversation, onClose, onRefresh, presence, session }: { co
     api.listMessagePresence([otherId], session.accessToken).then((result) => { if (active) setLivePresence(result.items?.[0]); }).catch(() => undefined);
     return () => { active = false; };
   }, [otherId, session.accessToken]);
-  useEffect(() => { if (!conversation) { setGiftOpen(false); setTimerOpen(false); setReplyTo(null); setDisappearAfterSeconds(null); } }, [conversation]);
+  useEffect(() => { if (!conversation) { setAttachmentOpen(false); setVideoRecorderOpen(false); setGiftOpen(false); setTimerOpen(false); setDirectOfferOpen(false); setReplyTo(null); setDisappearAfterSeconds(null); } }, [conversation]);
+  useEffect(() => {
+    if (!conversation) return;
+    const cached = conversationMessageCache.get(threadKey);
+    setMessages(cached || []);
+    setLoading(!cached);
+  }, [conversation, threadKey]);
   const load = useCallback(async () => {
     if (!conversation) return;
-    setLoading(true);
+    const cached = conversationMessageCache.get(threadKey);
+    if (cached) setMessages(cached);
+    setLoading(!cached);
     try {
       const result = await api.listMessages(otherId, { directAccessWindowId: windowId }, session.accessToken);
-      setMessages(result.messages || []);
+      const nextMessages = result.messages || [];
+      cacheConversationMessages(threadKey, nextMessages);
+      setMessages(nextMessages);
       setBlockedByMe(Boolean(result.blockStatus?.blockedByMe));
       setBlockedMe(Boolean(result.blockStatus?.blockedMe));
-      onRefresh();
     } catch (error) {
-      Alert.alert('Could not open chat', error instanceof Error ? error.message : 'Please retry.');
+      if (!cached) Alert.alert('Could not open chat', error instanceof Error ? error.message : 'Please retry.');
     } finally {
       setLoading(false);
     }
-  }, [conversation, onRefresh, otherId, session.accessToken, windowId]);
+  }, [conversation, otherId, session.accessToken, threadKey, windowId]);
+  const updateMessages = useCallback((updater: (current: Message[]) => Message[]) => {
+    setMessages((current) => {
+      const next = updater(current);
+      cacheConversationMessages(threadKey, next);
+      return next;
+    });
+  }, [threadKey]);
+  const upsertMessage = useCallback((message: Message) => {
+    updateMessages((current) => current.some((item) => item.id === message.id || (message.clientMessageId && item.clientMessageId === message.clientMessageId))
+      ? current.map((item) => item.id === message.id || (message.clientMessageId && item.clientMessageId === message.clientMessageId) ? { ...item, ...message } : item)
+      : [...current, message]);
+  }, [updateMessages]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     if (loading || !messages.length || !conversation) return undefined;
@@ -472,15 +650,15 @@ function ChatModal({ conversation, onClose, onRefresh, presence, session }: { co
       if (!message?.id) return;
       const incomingOtherId = message.senderId === myId ? message.recipientId : message.senderId;
       if (String(incomingOtherId) !== String(otherId)) return;
-      if ((message.directAccessWindowId || null) !== windowId) return;
-      setMessages((current) => current.some((item) => item.id === message.id || (message.clientMessageId && item.clientMessageId === message.clientMessageId))
+      if ((message.directAccessWindowId || null) !== (windowId || null)) return;
+      updateMessages((current) => current.some((item) => item.id === message.id || (message.clientMessageId && item.clientMessageId === message.clientMessageId))
         ? current.map((item) => item.id === message.id || (message.clientMessageId && item.clientMessageId === message.clientMessageId) ? { ...item, ...message } : item)
         : [...current, message]);
       onRefresh();
     };
     const markRead = ({ byUserId, readAt }: { byUserId?: string; readAt?: string }) => {
       if (!byUserId) return;
-      setMessages((current) => current.map((message) => (
+      updateMessages((current) => current.map((message) => (
         message.senderId === myId && message.recipientId === byUserId && !message.readAt
           ? { ...message, readAt: readAt || new Date().toISOString() }
           : message
@@ -488,25 +666,40 @@ function ChatModal({ conversation, onClose, onRefresh, presence, session }: { co
     };
     const deleteMessage = ({ messageId, message }: { messageId?: string; message?: Message }) => {
       if (!messageId) return;
-      setMessages((current) => current.map((item) => item.id === messageId ? { ...item, ...(message || {}), body: message?.body || 'This message was deleted' } : item));
+      updateMessages((current) => current.map((item) => item.id === messageId ? { ...item, ...(message || {}), body: message?.body || 'This message was deleted' } : item));
       onRefresh();
     };
     const hideMessage = ({ messageId, hiddenForUserId }: { messageId?: string; hiddenForUserId?: string }) => {
       if (!messageId || hiddenForUserId !== myId) return;
-      setMessages((current) => current.filter((item) => item.id !== messageId));
+      updateMessages((current) => current.filter((item) => item.id !== messageId));
       onRefresh();
+    };
+    const markDisappearingOpened = ({ messageId, openedAt, expiresAt }: { messageId?: string; openedAt?: string; expiresAt?: string }) => {
+      if (!messageId) return;
+      updateMessages((current) => current.map((item) => item.id === messageId ? {
+        ...item,
+        body: 'Disappearing message',
+        openedAt: openedAt || item.openedAt,
+        expiresAt: expiresAt || item.expiresAt || new Date().toISOString(),
+      } : item));
+      if (expiresAt) {
+        const remaining = Math.max(0, new Date(expiresAt).getTime() - Date.now());
+        setTimeout(() => updateMessages((current) => current.map((item) => item.id === messageId ? { ...item } : item)), remaining);
+      }
     };
     socket.on('message:new', receiveMessage);
     socket.on('messages:read', markRead);
     socket.on('message:deleted', deleteMessage);
     socket.on('message:hidden', hideMessage);
+    socket.on('message:disappearing-opened', markDisappearingOpened);
     return () => {
       socket.off('message:new', receiveMessage);
       socket.off('messages:read', markRead);
       socket.off('message:deleted', deleteMessage);
       socket.off('message:hidden', hideMessage);
+      socket.off('message:disappearing-opened', markDisappearingOpened);
     };
-  }, [conversation, myId, onRefresh, otherId, session.accessToken, windowId]);
+  }, [conversation, myId, onRefresh, otherId, session.accessToken, updateMessages, windowId]);
   const send = async () => {
     if (!text.trim() || !conversation) return;
     const body = text.trim();
@@ -515,7 +708,7 @@ function ChatModal({ conversation, onClose, onRefresh, presence, session }: { co
     setSending(true);
     try {
       const result = await api.sendMessage(otherId, body, clientMessageId, windowId, session.accessToken, { replyToId: replyTo?.id || null, disappearAfterSeconds });
-      setMessages((current) => [...current, result.message]);
+      upsertMessage(result.message);
       setReplyTo(null);
       onRefresh();
     } catch (error) {
@@ -530,49 +723,23 @@ function ChatModal({ conversation, onClose, onRefresh, presence, session }: { co
     setSending(true);
     try {
       const result = await api.sendVoiceMessage(otherId, { uri, name: uploadName(uri, 'voice', 'm4a'), type: audioMime(uri) }, { clientMessageId: newClientMessageId(), directAccessWindowId: windowId, waveform, disappearAfterSeconds }, session.accessToken);
-      setMessages((current) => [...current, result.message]);
+      upsertMessage(result.message);
       onRefresh();
     } finally {
       setSending(false);
     }
   };
-  const sendVideoNote = async () => {
+  const sendVideoNote = async (asset: ImagePicker.ImagePickerAsset) => {
     if (!conversation || sending) return;
     try {
-      const permission = await ImagePicker.requestCameraPermissionsAsync();
-      if (!permission.granted) {
-        Alert.alert('Camera needed', 'Allow camera access to record a video note.');
-        return;
-      }
-      const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['videos'], cameraType: ImagePicker.CameraType.front, videoMaxDuration: 60, quality: 0.7 });
-      if (result.canceled || !result.assets?.[0]) return;
-      const asset = result.assets[0];
       const mimeType = videoMime(asset);
       setSending(true);
       const sent = await api.sendVideoNote(otherId, { uri: asset.uri, name: asset.fileName || uploadName(asset.uri, 'video-note', mimeType.includes('quicktime') ? 'mov' : mimeType.includes('webm') ? 'webm' : 'mp4'), type: mimeType }, { clientMessageId: newClientMessageId(), directAccessWindowId: windowId, disappearAfterSeconds }, session.accessToken);
-      setMessages((current) => [...current, sent.message]);
+      upsertMessage(sent.message);
+      setVideoRecorderOpen(false);
       onRefresh();
     } catch (error) {
       Alert.alert('Video note failed', error instanceof Error ? error.message : 'Please retry.');
-    } finally {
-      setSending(false);
-    }
-  };
-  const sendImage = async () => {
-    if (!conversation || sending) return;
-    try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permission.granted) return Alert.alert('Photos needed', 'Allow photo access to send an image.');
-      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.82 });
-      if (result.canceled || !result.assets?.[0]) return;
-      const asset = result.assets[0];
-      const type = imageMime(asset);
-      setSending(true);
-      const sent = await api.sendImageMessage(otherId, { uri: asset.uri, name: asset.fileName || uploadName(asset.uri, 'photo', type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : 'jpg'), type }, { clientMessageId: newClientMessageId(), directAccessWindowId: windowId, disappearAfterSeconds }, session.accessToken);
-      setMessages((current) => [...current, sent.message]);
-      onRefresh();
-    } catch (error) {
-      Alert.alert('Photo failed', error instanceof Error ? error.message : 'Please retry.');
     } finally {
       setSending(false);
     }
@@ -591,11 +758,34 @@ function ChatModal({ conversation, onClose, onRefresh, presence, session }: { co
     try { setGifts((await api.listChatGifts(otherId, session.accessToken)).gifts || []); }
     catch (error) { setGiftOpen(false); Alert.alert('Gifts unavailable', error instanceof Error ? error.message : 'Please retry.'); }
   };
+  const openDirectAccess = async () => {
+    if (!otherId || directOfferBusy) return;
+    setAttachmentOpen(false);
+    setDirectOfferBusy(true);
+    try {
+      const offer = await api.getDirectAccessOffer(otherId, session.accessToken);
+      if (!offer.enabled) return Alert.alert('Direct Access unavailable', `${userName(conversation?.participant)} is not offering priority messages right now.`);
+      setDirectOffer(offer);
+      setDirectOfferOpen(true);
+    } catch (error) { Alert.alert('Direct Access unavailable', error instanceof Error ? error.message : 'Please retry.'); }
+    finally { setDirectOfferBusy(false); }
+  };
+  const confirmDirectAccess = async (source: 'PAID' | 'PREMIUM_INCLUDED') => {
+    if (directOfferBusy) return;
+    setDirectOfferBusy(true);
+    try {
+      await api.openDirectAccessWindow(otherId, `mobile-da:${newClientMessageId()}`, source, session.accessToken);
+      setDirectOfferOpen(false);
+      onRefresh();
+      Alert.alert('Direct Access opened', 'Your priority window is ready in the Direct inbox.');
+    } catch (error) { Alert.alert('Could not open Direct Access', error instanceof Error ? error.message : 'Please retry.'); }
+    finally { setDirectOfferBusy(false); }
+  };
   const sendGift = async (gift: ChatGift) => {
     setSending(true);
     try {
       const result = await api.sendChatGift(otherId, gift.id, `mobile-gift:${newClientMessageId()}`, '', disappearAfterSeconds, session.accessToken);
-      setMessages((current) => [...current, result.message]);
+      upsertMessage(result.message);
       setGiftOpen(false);
       onRefresh();
     } catch (error) { Alert.alert('Gift failed', error instanceof Error ? error.message : 'Please retry.'); }
@@ -653,32 +843,122 @@ function ChatModal({ conversation, onClose, onRefresh, presence, session }: { co
     }
     void performConversationAction(() => api.blockMessageUser(otherId, session.accessToken), 'Could not block this account', () => { setBlockedByMe(true); setConfirmAction(null); });
   };
-  const messageMenu = (item: Message, mine: boolean) => setActionMessage({ item, mine });
-  const runMessageAction = async (action: 'reply' | 'forward' | 'react' | 'remove' | 'unsend', emoji?: string) => {
+  const messageMenu = (item: Message, mine: boolean) => {
+    if (selectedMessageIds.size) {
+      setSelectedMessageIds((current) => { const next = new Set(current); if (next.has(item.id)) next.delete(item.id); else next.add(item.id); return next; });
+      return;
+    }
+    setActionMessage({ item, mine });
+  };
+  const runMessageAction = async (action: 'reply' | 'copy' | 'select' | 'forward' | 'delete' | 'react', emoji?: string) => {
     const selectedAction = actionMessage;
     if (!selectedAction) return;
     const item = selectedAction.item;
     setActionMessage(null);
     try {
       if (action === 'reply') setReplyTo(item);
-      else if (action === 'forward') setForwardMessage(item);
+      else if (action === 'forward') setForwardMessages([item]);
+      else if (action === 'copy') await Clipboard.setStringAsync(item.body || '');
+      else if (action === 'select') setSelectedMessageIds(new Set([item.id]));
       else if (action === 'react' && emoji) {
-        const result = await api.reactToMessage(item.id, emoji, session.accessToken);
-        setMessages((current) => current.map((message) => message.id === item.id ? { ...message, ...(result.message || {}), viewerReaction: emoji } : message));
-      } else if (action === 'remove') {
-        await api.deleteMessage(item.id, 'me', session.accessToken);
-        setMessages((current) => current.filter((message) => message.id !== item.id));
-      } else if (action === 'unsend') {
-        const result = await api.deleteMessage(item.id, 'everyone', session.accessToken);
-        setMessages((current) => current.map((message) => message.id === item.id ? { ...message, ...(result.message || {}), body: 'This message was deleted', deletedForEveryone: true } : message));
+        const currentReaction = item.viewerReaction || item.reactions?.find((reaction) => String(reaction.userId) === myId)?.emoji;
+        const removing = sameReaction(currentReaction, emoji);
+        const setLocalReaction = (message: Message, reaction?: string) => ({
+          ...message,
+          reactions: [
+            ...(message.reactions || []).filter((entry) => String(entry.userId) !== myId),
+            ...(reaction ? [{ userId: myId, emoji: reaction }] : []),
+          ],
+          viewerReaction: reaction,
+        });
+        updateMessages((current) => current.map((message) => message.id === item.id ? setLocalReaction(message, removing ? undefined : emoji) : message));
+        try {
+          const result = removing
+            ? await api.removeMessageReaction(item.id, session.accessToken)
+            : await api.reactToMessage(item.id, emoji, session.accessToken);
+          if (result.message) updateMessages((current) => current.map((message) => message.id === item.id ? { ...message, ...result.message, viewerReaction: removing ? undefined : emoji } : message));
+        } catch (reason) {
+          updateMessages((current) => current.map((message) => message.id === item.id ? setLocalReaction(message, currentReaction) : message));
+          Alert.alert('Reaction failed', reason instanceof Error ? reason.message : 'Please retry.');
+        }
+      } else if (action === 'delete') {
+        const removeForMe = async () => {
+          await api.deleteMessage(item.id, 'me', session.accessToken);
+          updateMessages((current) => current.filter((message) => message.id !== item.id));
+        };
+        const unsend = async () => {
+          const result = await api.deleteMessage(item.id, 'everyone', session.accessToken);
+          updateMessages((current) => current.map((message) => message.id === item.id ? { ...message, ...(result.message || {}), body: 'This message was deleted', deletedForEveryone: true } : message));
+        };
+        Alert.alert('Delete message', 'Choose where this message should be removed.', [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Delete for me', style: 'destructive', onPress: () => void removeForMe().catch((reason) => Alert.alert('Delete failed', reason instanceof Error ? reason.message : 'Please retry.')) },
+          ...(selectedAction.mine ? [{ text: 'Unsend for everyone', style: 'destructive' as const, onPress: () => void unsend().catch((reason) => Alert.alert('Delete failed', reason instanceof Error ? reason.message : 'Please retry.')) }] : []),
+        ]);
       }
     } catch (reason) { Alert.alert('Action failed', reason instanceof Error ? reason.message : 'Please retry.'); }
   };
   const openDisappearing = async (item: Message) => {
-    if (String(item.senderId) === myId) return;
-    try { setDisappearingViewer((await api.openDisappearingMessage(item.id, session.accessToken)).message); }
+    if (String(item.senderId) === myId || openingDisappearingRef.current || (item.disappearAfterSeconds === 0 && Boolean(item.openedAt))) return;
+    openingDisappearingRef.current = true;
+    try {
+      const opened = (await api.openDisappearingMessage(item.id, session.accessToken)).message;
+      setDisappearingViewer(opened);
+      updateMessages((current) => current.map((message) => message.id === opened.id ? { ...message, openedAt: opened.openedAt, expiresAt: opened.expiresAt } : message));
+    }
     catch (error) { Alert.alert('Message unavailable', error instanceof Error ? error.message : 'This message has expired.'); }
+    finally { openingDisappearingRef.current = false; }
   };
+  const deleteSelectedMessages = () => {
+    const selected = messages.filter((message) => selectedMessageIds.has(message.id));
+    if (!selected.length) return;
+    const remove = async (scope: 'me' | 'everyone') => {
+      await Promise.all(selected.map((message) => api.deleteMessage(message.id, scope, session.accessToken)));
+      updateMessages((current) => scope === 'me' ? current.filter((message) => !selectedMessageIds.has(message.id)) : current.map((message) => selectedMessageIds.has(message.id) ? { ...message, body: 'This message was deleted', deletedAt: new Date().toISOString(), deletedForEveryone: true } : message));
+      setSelectedMessageIds(new Set());
+    };
+    const allMine = selected.every((message) => String(message.senderId) === myId && !message.deletedAt);
+    Alert.alert(`Delete ${selected.length} message${selected.length === 1 ? '' : 's'}`, 'Choose where the selected messages should be removed.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete for me', style: 'destructive', onPress: () => void remove('me').catch((reason) => Alert.alert('Delete failed', reason instanceof Error ? reason.message : 'Please retry.')) },
+      ...(allMine ? [{ text: 'Unsend for everyone', style: 'destructive' as const, onPress: () => void remove('everyone').catch((reason) => Alert.alert('Delete failed', reason instanceof Error ? reason.message : 'Please retry.')) }] : []),
+    ]);
+  };
+  const expireDisappearingLocally = useCallback((message: Message) => {
+    updateMessages((current) => current.map((item) => item.id === message.id ? {
+      ...item,
+      body: 'Disappearing message',
+      openedAt: message.openedAt || item.openedAt,
+      expiresAt: message.expiresAt || new Date().toISOString(),
+      image: undefined,
+      audio: undefined,
+      video: undefined,
+      gift: undefined,
+      sharedContent: undefined,
+    } : item));
+  }, [updateMessages]);
+  const closeDisappearing = useCallback(async () => {
+    const current = disappearingViewer;
+    setDisappearingViewer(null);
+    if (!current) return;
+    if (current.disappearAfterSeconds === 0) {
+      try {
+        const consumed = await api.consumeDisappearingMessage(current.id, session.accessToken);
+        expireDisappearingLocally(consumed.message || current);
+      } catch {
+        expireDisappearingLocally(current);
+      }
+    }
+  }, [disappearingViewer, expireDisappearingLocally, session.accessToken]);
+  useEffect(() => {
+    if (!disappearingViewer?.expiresAt || disappearingViewer.disappearAfterSeconds === 0) return undefined;
+    const remaining = Math.max(0, new Date(disappearingViewer.expiresAt).getTime() - Date.now());
+    const timer = setTimeout(() => {
+      expireDisappearingLocally(disappearingViewer);
+      setDisappearingViewer(null);
+    }, remaining);
+    return () => clearTimeout(timer);
+  }, [disappearingViewer, expireDisappearingLocally]);
   const renderMessage = ({ item, index }: { item: Message; index: number }) => {
     const mine = String(item.senderId) === myId;
     const showDay = index === 0 || messageDayKey(messages[index - 1]?.createdAt) !== messageDayKey(item.createdAt);
@@ -697,32 +977,37 @@ function ChatModal({ conversation, onClose, onRefresh, presence, session }: { co
         </Pressable>
       </View></>;
     }
-    return <>{showDay ? <MessageDaySeparator createdAt={item.createdAt} /> : null}<View style={[styles.bubbleWrap, mine && styles.bubbleWrapMine]}>
-      {item.storyReply ? <View style={[styles.storyReplyWrap, mine && styles.bubbleWrapMine]}><Text style={styles.storyReplyLabel}>{mine ? 'You reacted to their story' : 'Reacted to your story'}</Text><Pressable onLongPress={() => messageMenu(item, mine)} style={styles.storyReplyCard}>{storyImage ? <Image source={{ uri: storyImage }} style={styles.storyReplyImage} /> : <View style={styles.storyUnavailable}><Ionicons color={colors.faint} name="time-outline" size={24} /><Text style={styles.storyUnavailableText}>Story unavailable</Text></View>}<Text style={styles.storyTime}>{relativeTime(item.createdAt)} {mine ? '✓✓' : ''}</Text></Pressable><Text style={[styles.storyReaction, mine && styles.storyReactionMine]}>{item.storyReply.reaction || '❤️'}</Text></View> : <Pressable onLongPress={() => messageMenu(item, mine)} style={[styles.bubble, item.mediaType === 'gift' && styles.giftMessageBubble, mine && styles.bubbleMine]}>
+    return <>{showDay ? <MessageDaySeparator createdAt={item.createdAt} /> : null}<Pressable onPress={() => selectedMessageIds.size ? messageMenu(item, mine) : undefined} style={[styles.bubbleWrap, mine && styles.bubbleWrapMine, selectedMessageIds.has(item.id) && styles.selectedMessageWrap]}>
+      {item.storyReply ? <View style={[styles.storyReplyWrap, mine && styles.bubbleWrapMine]}><Text style={styles.storyReplyLabel}>{mine ? 'You reacted to their story' : 'Reacted to your story'}</Text><Pressable onLongPress={() => messageMenu(item, mine)} style={styles.storyReplyCard}>{storyImage ? <Image source={{ uri: storyImage }} style={styles.storyReplyImage} /> : <View style={styles.storyUnavailable}><Ionicons color={colors.faint} name="time-outline" size={24} /><Text style={styles.storyUnavailableText}>Story unavailable</Text></View>}<Text style={styles.storyTime}>{relativeTime(item.createdAt)} {mine ? '✓✓' : ''}</Text></Pressable><Text style={[styles.storyReaction, mine && styles.storyReactionMine]}>{item.storyReply.reaction || '❤️'}</Text></View> : <Pressable onLongPress={() => messageMenu(item, mine)} style={[styles.bubble, item.mediaType === 'gift' && styles.giftMessageBubble, item.mediaType === 'video' && styles.videoMessageShell, mine && item.mediaType !== 'video' && styles.bubbleMine]}>
         {item.replyTo ? <View style={[styles.replyQuote, mine && styles.replyQuoteMine]}><Text style={[styles.replyName, mine && styles.bubbleTextMine]}>{item.replyTo.senderId === myId ? 'You' : userName(conversation?.participant)}</Text><Text numberOfLines={1} style={[styles.replyBody, mine && styles.mediaDurationMine]}>{item.replyTo.body}</Text></View> : null}
         {item.forwarded ? <Text style={[styles.forwarded, mine && styles.mediaDurationMine]}>Forwarded</Text> : null}
-        {item.disappearAfterSeconds !== null && item.disappearAfterSeconds !== undefined ? <Pressable disabled={mine} onPress={() => openDisappearing(item)} style={styles.disappearingBubble}><Ionicons color={mine ? colors.bg : colors.blue} name="time-outline" size={22} /><View><Text style={[styles.videoTitle, mine && styles.videoTitleMine]}>{item.expiresAt ? 'Disappearing message expired' : mine ? 'Disappearing message sent' : 'Open disappearing message'}</Text><Text style={[styles.mediaDuration, mine && styles.mediaDurationMine]}>{item.disappearAfterSeconds === 0 ? 'View once' : `${item.disappearAfterSeconds} seconds`}{!mine ? ' · tap to view' : ''}</Text></View></Pressable> : <>{image ? <Image source={{ uri: image }} style={styles.messageImage} /> : null}{item.mediaType === 'gift' && item.gift ? <View style={styles.giftBubble}>{item.gift.imageUrl ? <Image resizeMode="contain" source={{ uri: resolveMediaUrl(item.gift.imageUrl) }} style={styles.giftBubbleArt} /> : null}<Text style={[styles.videoTitle, mine && styles.videoTitleMine]}>{mine ? 'You sent' : 'You received'} {item.gift.name}</Text><Text style={[styles.giftBubblePrice, mine && styles.mediaDurationMine]}>✦ {Number(item.gift.stars || 0).toLocaleString()}</Text></View> : item.mediaType === 'audio' ? <VoiceBubble audio={item.audio} mine={mine} /> : item.mediaType === 'video' ? <VideoBubble mine={mine} video={item.video} /> : <Text style={[styles.bubbleText, mine && styles.bubbleTextMine]}>{preview(item)}</Text>}</>}
-        <Text style={[styles.bubbleTime, mine && styles.bubbleTimeMine]}>{messageClock(item.createdAt)}</Text>
-        {reaction ? <View style={[styles.reactionBadge, mine && styles.reactionBadgeMine]}><Text style={styles.reactionText}>{reaction}</Text></View> : null}
+        {item.disappearAfterSeconds !== null && item.disappearAfterSeconds !== undefined ? <Pressable disabled={mine || Boolean(item.expiresAt && new Date(item.expiresAt).getTime() <= Date.now())} onPress={() => openDisappearing(item)} style={styles.disappearingBubble}><Ionicons color={mine ? colors.bg : colors.blue} name="time-outline" size={22} /><View><Text style={[styles.videoTitle, mine && styles.videoTitleMine]}>{item.expiresAt && new Date(item.expiresAt).getTime() <= Date.now() ? 'Disappearing message expired' : item.openedAt ? 'Disappearing message opened' : mine ? 'Disappearing message sent' : 'Open disappearing message'}</Text><Text style={[styles.mediaDuration, mine && styles.mediaDurationMine]}>{item.disappearAfterSeconds === 0 ? 'View once' : `${item.disappearAfterSeconds} seconds`}{!mine && !item.openedAt ? ' · tap to view' : ''}</Text></View></Pressable> : <>{image ? <Image source={{ uri: image }} style={styles.messageImage} /> : null}{item.mediaType === 'gift' && item.gift ? <View style={styles.giftBubble}>{item.gift.imageUrl ? <Image resizeMode="contain" source={{ uri: resolveMediaUrl(item.gift.imageUrl) }} style={styles.giftBubbleArt} /> : null}<Text style={[styles.videoTitle, mine && styles.videoTitleMine]}>{mine ? 'You sent' : 'You received'} {item.gift.name}</Text><Text style={[styles.giftBubblePrice, mine && styles.mediaDurationMine]}>✦ {Number(item.gift.stars || 0).toLocaleString()}</Text></View> : item.mediaType === 'audio' ? <VoiceBubble audio={item.audio} mine={mine} /> : item.mediaType === 'video' ? <VideoBubble mine={mine} video={item.video} /> : <Text style={[styles.bubbleText, mine && styles.bubbleTextMine]}>{preview(item)}</Text>}</>}
+        {item.mediaType === 'video' ? null : <Text style={[styles.bubbleTime, mine && styles.bubbleTimeMine]}>{messageClock(item.createdAt)}</Text>}
+        {reaction ? <View style={[styles.reactionBadge, mine && styles.reactionBadgeMine]}><MessageReactionGlyph emoji={reaction} size={14} textStyle={styles.reactionText} /></View> : null}
       </Pressable>}
-    </View></>;
+      {selectedMessageIds.size ? <View style={[styles.messageSelectionMark, selectedMessageIds.has(item.id) && styles.messageSelectionMarkActive]}>{selectedMessageIds.has(item.id) ? <Ionicons color={colors.bg} name="checkmark" size={13} /> : null}</View> : null}
+    </Pressable></>;
   };
   const isRequest = selectedStatus === 'REQUEST' || conversation?.requestReceived;
   return <Modal animationType="slide" visible={Boolean(conversation)} onRequestClose={onClose}>
     <View style={[styles.safe, { paddingTop: Math.max(insets.top, 10), paddingBottom: Math.max(insets.bottom, 10) }]}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.chatScreen}>
       <View style={styles.chatHeader}><Pressable accessibilityLabel="Back to inbox" hitSlop={8} onPress={onClose}><Ionicons color={colors.text} name="chevron-back" size={22} /></Pressable><Avatar size={40} user={conversation?.participant} /><View style={styles.chatTitleWrap}><View style={styles.chatNameLine}><Text numberOfLines={1} style={styles.chatTitle}>{userName(conversation?.participant)}</Text>{conversation?.participant?.isVerified || conversation?.participant?.verified ? <Ionicons color={colors.blue} name="checkmark-circle" size={14} /> : null}</View><Text numberOfLines={1} style={styles.chatSub}>{conversation?.participant?.lastSeenAt ? `Last seen ${relativeTime(conversation.participant.lastSeenAt)}` : conversation?.directAccessWindow ? `Direct Access · ${daLabel(conversation.directAccessWindow)}` : isRequest ? 'Message request' : 'no reply history yet'}</Text></View><Pressable accessibilityLabel="Call" onPress={() => Alert.alert('Call', 'Native calling requires the paid-call flow and an installed development build.')} style={styles.headerIcon}><Ionicons color={colors.blue} name="call-outline" size={18} /></Pressable><Pressable accessibilityLabel="Conversation options" onPress={() => setOptionsOpen(true)} style={styles.headerIcon}><Ionicons color={colors.muted} name="ellipsis-horizontal" size={20} /></Pressable></View>
-      {loading ? <ScreenState loading title="Opening conversation" /> : <FlatList ref={listRef} contentContainerStyle={styles.chatList} data={messages} keyExtractor={(item) => item.id} ListHeaderComponent={<View style={styles.chatIntro}><View style={styles.aiNotice}><Ionicons color={colors.blue} name="eye-outline" size={12} /><Text style={styles.aiNoticeText}>Use AI to expand judgment, not replace it.</Text></View><Text style={styles.aiQuote}>“AI builder explaining useful tools, responsible workflows, and the future without the hype.”</Text><Text style={styles.noReply}>no reply history yet.</Text><Text style={styles.privateNotice}>Text messages are private between you and this creator.</Text><View style={styles.dayChip}><Text style={styles.dayChipText}>Today</Text></View></View>} ListEmptyComponent={<View />} onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })} renderItem={renderMessage} />}
-      {isRequest ? <View style={styles.requestPanel}><Text style={styles.requestTitle}>Accept this message request?</Text><Text style={styles.requestCopy}>They won’t know you’ve seen it until you accept.</Text><View style={styles.requestActions}><Pressable onPress={declineRequest} style={styles.requestDecline}><Text style={styles.requestDeclineText}>Delete</Text></Pressable><Pressable onPress={acceptRequest} style={styles.requestAccept}><Text style={styles.requestAcceptText}>Accept</Text></Pressable></View></View> : <View style={styles.composerWrap}>{replyTo ? <View style={styles.replyPreview}><Ionicons color={colors.blue} name="return-up-back" size={17} /><View style={styles.replyPreviewCopy}><Text style={styles.replyPreviewTitle}>Replying to {replyTo.senderId === myId ? 'yourself' : userName(conversation?.participant)}</Text><Text numberOfLines={1} style={styles.replyPreviewBody}>{preview(replyTo)}</Text></View><Pressable onPress={() => setReplyTo(null)}><Ionicons color={colors.faint} name="close" size={19} /></Pressable></View> : null}<View style={styles.inputBar}><View style={styles.composerPill}><TextInput multiline onChangeText={setText} placeholder="Message..." placeholderTextColor={colors.faint} style={styles.messageInput} value={text} /><Pressable accessibilityLabel="Send a photo" disabled={sending} onPress={sendImage} style={styles.inlineAction}><Ionicons color={colors.faint} name="attach" size={19} /></Pressable><Pressable accessibilityLabel="Disappearing message timer" onPress={() => setTimerOpen(true)} style={[styles.inlineAction, disappearAfterSeconds !== null && styles.composerActionActive]}><Ionicons color={disappearAfterSeconds !== null ? colors.blue : colors.faint} name="time-outline" size={17} />{disappearAfterSeconds !== null ? <Text style={styles.timerBadge}>{disappearAfterSeconds === 0 ? '1' : disappearAfterSeconds}</Text> : null}</Pressable><Pressable accessibilityLabel="Send a gift" disabled={sending} onPress={openGifts} style={styles.inlineAction}><Ionicons color="#E9B85D" name="gift-outline" size={17} /></Pressable><VoiceComposer disabled={sending} onSend={sendVoice} /><Pressable accessibilityLabel="Record video note" disabled={sending} onPress={sendVideoNote} style={styles.inlineAction}><Ionicons color={colors.faint} name="videocam-outline" size={18} /></Pressable></View><Pressable accessibilityLabel="Send message" disabled={sending || !text.trim()} onPress={send} style={[styles.sendButton, (!text.trim() || sending) && styles.sendButtonIdle]}>{sending ? <ActivityIndicator color={colors.bg} size="small" /> : <Ionicons color={colors.bg} name="send" size={17} />}</Pressable></View>{conversation?.directAccessWindow ? <Text style={styles.priorityFooter}><Text style={styles.priorityStrong}>Priority message</Text> · Direct Access — guaranteed answer ›</Text> : null}</View>}
+      <FlatList ref={listRef} contentContainerStyle={styles.chatList} data={messages} keyExtractor={(item) => item.id} ListHeaderComponent={<View style={styles.chatIntro}><View style={styles.aiNotice}><Ionicons color={colors.blue} name="eye-outline" size={12} /><Text style={styles.aiNoticeText}>Use AI to expand judgment, not replace it.</Text></View><Text style={styles.aiQuote}>“AI builder explaining useful tools, responsible workflows, and the future without the hype.”</Text><Text style={styles.noReply}>{loading ? 'Syncing messages…' : 'no reply history yet.'}</Text><Text style={styles.privateNotice}>Text messages are private between you and this creator.</Text><View style={styles.dayChip}><Text style={styles.dayChipText}>Today</Text></View></View>} ListEmptyComponent={<View />} onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })} renderItem={renderMessage} />
+      {isRequest ? <View style={styles.requestPanel}><Text style={styles.requestTitle}>Accept this message request?</Text><Text style={styles.requestCopy}>They won’t know you’ve seen it until you accept.</Text><View style={styles.requestActions}><Pressable onPress={declineRequest} style={styles.requestDecline}><Text style={styles.requestDeclineText}>Delete</Text></Pressable><Pressable onPress={acceptRequest} style={styles.requestAccept}><Text style={styles.requestAcceptText}>Accept</Text></Pressable></View></View> : <View style={styles.composerWrap}>{replyTo ? <View style={styles.replyPreview}><Ionicons color={colors.blue} name="return-up-back" size={17} /><View style={styles.replyPreviewCopy}><Text style={styles.replyPreviewTitle}>Replying to {replyTo.senderId === myId ? 'yourself' : userName(conversation?.participant)}</Text><Text numberOfLines={1} style={styles.replyPreviewBody}>{preview(replyTo)}</Text></View><Pressable onPress={() => setReplyTo(null)}><Ionicons color={colors.faint} name="close" size={19} /></Pressable></View> : null}<View style={styles.inputBar}><Pressable accessibilityLabel="Open attachment options" disabled={sending} onPress={() => setAttachmentOpen(true)} style={styles.composerOutsideAction}><Ionicons color={disappearAfterSeconds !== null ? colors.blue : colors.muted} name="attach-outline" size={23} /></Pressable><View style={styles.composerPill}><TextInput multiline onChangeText={setText} placeholder="Message" placeholderTextColor={colors.faint} style={styles.messageInput} value={text} /></View>{text.trim() ? <Pressable accessibilityLabel="Send message" disabled={sending} onPress={send} style={styles.sendButton}>{sending ? <ActivityIndicator color={colors.bg} size="small" /> : <Ionicons color={colors.bg} name="send" size={17} />}</Pressable> : <VoiceComposer disabled={sending} onSend={sendVoice} />}</View>{conversation?.directAccessWindow ? <Text style={styles.priorityFooter}><Text style={styles.priorityStrong}>Priority message</Text> · Direct Access — guaranteed answer ›</Text> : null}</View>}
       {blockedByMe || blockedMe ? <View style={styles.blockedConversationPanel}><Text style={styles.blockedConversationText}>{blockedByMe ? 'You blocked this account. Unblock them to send messages.' : 'Messaging is unavailable for this conversation.'}</Text>{blockedByMe ? <Pressable disabled={actionBusy} onPress={() => runConversationOption('block')} style={styles.unblockButton}><Text style={styles.unblockButtonText}>Unblock</Text></Pressable> : null}</View> : null}
       <GiftSheet busy={sending} gifts={gifts} onClose={() => setGiftOpen(false)} onSend={sendGift} visible={giftOpen} />
+      <AttachmentSheet visible={attachmentOpen} onClose={() => setAttachmentOpen(false)} onDisappear={() => { setAttachmentOpen(false); setTimerOpen(true); }} onGift={() => { setAttachmentOpen(false); void openGifts(); }} onVideo={() => { setAttachmentOpen(false); setVideoRecorderOpen(true); }} onPriority={() => void openDirectAccess()} priorityAvailable={!conversation?.directAccessWindow} />
+      <VideoCircleRecorder busy={sending} onClose={() => setVideoRecorderOpen(false)} onSend={sendVideoNote} visible={videoRecorderOpen} />
       <TimerSheet onClose={() => setTimerOpen(false)} onSelect={setDisappearAfterSeconds} selected={disappearAfterSeconds} visible={timerOpen} />
-      {livePresence?.active_now || participantAtSeen || participantStatus ? <View pointerEvents="none" style={styles.chatPresenceLine}>{livePresence?.active_now ? <View style={styles.chatActiveNow}><View style={styles.chatActiveDot} /><Text style={styles.chatActiveText}>Active now</Text></View> : null}{participantAtSeen || participantStatus ? <View style={styles.chatStatusPill}><Ionicons color={colors.faint} name="eye" size={11} /><Text numberOfLines={1} style={styles.chatStatusText}>{participantAtSeen ? 'At seen' : participantStatus}</Text></View> : null}</View> : null}
-      <MessageActionSheet item={actionMessage?.item || null} mine={Boolean(actionMessage?.mine)} onAction={runMessageAction} onClose={() => setActionMessage(null)} />
+      <DirectAccessSheet busy={directOfferBusy} offer={directOffer} onClose={() => setDirectOfferOpen(false)} onConfirm={confirmDirectAccess} person={conversation?.participant} visible={directOfferOpen} />
+      {livePresence?.active_now || participantAtSeen || participantStatus ? <View pointerEvents="none" style={styles.chatPresenceLine}>{livePresence?.active_now ? <View style={styles.chatActiveNow}><View style={styles.chatActiveDot} /><Text style={styles.chatActiveText}>Active now</Text></View> : null}{participantAtSeen || participantStatus ? <View style={styles.chatStatusPill}>{participantStatusIcon ? <Text style={styles.chatStatusIcon}>{participantStatusIcon}</Text> : null}<Text numberOfLines={1} style={styles.chatStatusText}>{participantAtSeen && !participantStatus ? 'At seen' : participantStatus}</Text></View> : null}</View> : null}
+      {selectedMessageIds.size ? <View style={[styles.selectionToolbar, { paddingBottom: Math.max(insets.bottom, 10) }]}><Pressable accessibilityLabel="Cancel selection" onPress={() => setSelectedMessageIds(new Set())} style={styles.selectionToolbarButton}><Ionicons color={colors.text} name="close" size={22} /></Pressable><Text style={styles.selectionToolbarCount}>{selectedMessageIds.size} selected</Text><Pressable accessibilityLabel="Forward selected messages" onPress={() => setForwardMessages(messages.filter((message) => selectedMessageIds.has(message.id)))} style={styles.selectionToolbarButton}><Ionicons color={colors.blue} name="arrow-redo-outline" size={21} /></Pressable><Pressable accessibilityLabel="Delete selected messages" onPress={deleteSelectedMessages} style={styles.selectionToolbarButton}><Ionicons color="#F17878" name="trash-outline" size={20} /></Pressable></View> : null}
+      <MessageActionSheet item={actionMessage?.item || null} mine={Boolean(actionMessage?.mine)} onAction={runMessageAction} onClose={() => setActionMessage(null)} selectedReaction={actionMessage?.item.viewerReaction || actionMessage?.item.reactions?.find((reaction) => String(reaction.userId) === myId)?.emoji} />
       <ConversationOptionsSheet archived={archived} blocked={blockedByMe} busy={actionBusy} muted={muted} name={conversation?.participant?.username || userName(conversation?.participant)} onAction={runConversationOption} onClose={() => setOptionsOpen(false)} visible={optionsOpen} />
       <ConversationReportSheet onClose={() => setReportOpen(false)} onSubmit={async (reason) => { await api.reportConversation(otherId, reason, session.accessToken); onRefresh(); }} visible={reportOpen} />
       <ConversationConfirmSheet busy={actionBusy} firstName={(userName(conversation?.participant).split(/\s+/)[0] || conversation?.participant?.username || 'account')} onCancel={() => setConfirmAction(null)} onConfirm={confirmConversationAction} type={confirmAction} />
-      <NewMessageModal onClose={() => setForwardMessage(null)} onSelect={async (target) => { if (!forwardMessage) return; try { await api.forwardMessage(forwardMessage.id, [{ id: target.id, type: 'direct' }], session.accessToken); setForwardMessage(null); Alert.alert('Forwarded', `Sent to ${userName(target.participant)}.`); } catch (error) { Alert.alert('Forward failed', error instanceof Error ? error.message : 'Please retry.'); } }} session={session} title="Forward message" visible={Boolean(forwardMessage)} />
-      <Modal animationType="fade" visible={Boolean(disappearingViewer)} onRequestClose={() => setDisappearingViewer(null)}><SafeAreaView style={styles.disappearingViewer}><View style={styles.viewerHead}><Avatar size={36} user={conversation?.participant} /><View style={styles.chatTitleWrap}><Text style={styles.chatTitle}>{userName(conversation?.participant)}</Text><Text style={styles.chatSub}>{disappearingViewer?.disappearAfterSeconds === 0 ? 'View once' : `${disappearingViewer?.disappearAfterSeconds || 0} seconds`}</Text></View><Pressable onPress={() => setDisappearingViewer(null)} style={styles.filterClose}><Ionicons color={colors.text} name="close" size={24} /></Pressable></View><View style={styles.viewerContent}>{disappearingViewer?.image?.url ? <Image resizeMode="contain" source={{ uri: resolveMediaUrl(disappearingViewer.image.url) }} style={styles.viewerMedia} /> : disappearingViewer?.gift?.imageUrl ? <Image resizeMode="contain" source={{ uri: resolveMediaUrl(disappearingViewer.gift.imageUrl) }} style={styles.viewerMedia} /> : <Text style={styles.viewerText}>{preview(disappearingViewer || undefined)}</Text>}</View></SafeAreaView></Modal>
+      <NewMessageModal onClose={() => setForwardMessages([])} onSelect={async (target) => { if (!forwardMessages.length) return; try { await Promise.all(forwardMessages.map((message) => api.forwardMessage(message.id, [{ id: target.id, type: 'direct' }], session.accessToken))); setForwardMessages([]); setSelectedMessageIds(new Set()); Alert.alert('Forwarded', `${forwardMessages.length} message${forwardMessages.length === 1 ? '' : 's'} sent to ${userName(target.participant)}.`); } catch (error) { Alert.alert('Forward failed', error instanceof Error ? error.message : 'Please retry.'); } }} session={session} title={forwardMessages.length > 1 ? `Forward ${forwardMessages.length} messages` : "Forward message"} visible={Boolean(forwardMessages.length)} />
+      <Modal animationType="fade" statusBarTranslucent visible={Boolean(disappearingViewer)} onRequestClose={() => void closeDisappearing()}><View style={styles.disappearingViewer}><View style={[styles.viewerHead, { paddingTop: Math.max(insets.top, 12), minHeight: 66 + Math.max(insets.top, 12) }]}><Avatar size={36} user={conversation?.participant} /><View style={styles.chatTitleWrap}><Text numberOfLines={1} style={styles.chatTitle}>{userName(conversation?.participant)}</Text><Text numberOfLines={1} style={styles.chatSub}>{disappearingViewer?.disappearAfterSeconds === 0 ? 'View once' : `${disappearingViewer?.disappearAfterSeconds || 0} seconds`}</Text></View><Pressable accessibilityLabel="Close disappearing message" hitSlop={10} onPress={() => void closeDisappearing()} style={styles.viewerClose}><Ionicons color={colors.text} name="close" size={24} /></Pressable></View><View style={styles.viewerContent}>{disappearingViewer?.image?.url ? <Image resizeMode="contain" source={{ uri: resolveMediaUrl(disappearingViewer.image.url) }} style={styles.viewerMedia} /> : disappearingViewer?.audio?.url ? <View style={styles.viewerVoice}><VoiceBubble audio={disappearingViewer.audio} mine={false} /></View> : disappearingViewer?.gift?.imageUrl ? <Image resizeMode="contain" source={{ uri: resolveMediaUrl(disappearingViewer.gift.imageUrl) }} style={styles.viewerMedia} /> : <Text style={styles.viewerText}>{preview(disappearingViewer || undefined)}</Text>}</View></View></Modal>
     </KeyboardAvoidingView></View>
   </Modal>;
 }
@@ -757,7 +1042,7 @@ function GroupChatModal({ group: initialGroup, onClose, onRefresh, session }: { 
   const image = async () => { const permission = await ImagePicker.requestMediaLibraryPermissionsAsync(); if (!permission.granted) return; const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: .82 }); if (result.canceled || !result.assets[0]) return; const asset = result.assets[0]; const type = imageMime(asset); setBusy(true); try { append((await api.sendGroupImage(id, { uri: asset.uri, name: asset.fileName || uploadName(asset.uri, 'group-photo', type.includes('png') ? 'png' : 'jpg'), type }, newClientMessageId(), session.accessToken)).message); } finally { setBusy(false); } };
   const voice = async (uri: string, _duration: number, waveform: number[]) => { const result = await api.sendGroupVoice(id, { uri, name: uploadName(uri, 'voice', 'm4a'), type: audioMime(uri) }, newClientMessageId(), waveform, session.accessToken); append(result.message); };
   const video = async () => { const permission = await ImagePicker.requestCameraPermissionsAsync(); if (!permission.granted) return; const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['videos'], cameraType: ImagePicker.CameraType.front, videoMaxDuration: 60, quality: .7 }); if (result.canceled || !result.assets[0]) return; const asset = result.assets[0]; const type = videoMime(asset); setBusy(true); try { append((await api.sendGroupVideo(id, { uri: asset.uri, name: asset.fileName || uploadName(asset.uri, 'group-video', 'mp4'), type }, newClientMessageId(), session.accessToken)).message); } finally { setBusy(false); } };
-  const menu = (item: Message, mine: boolean) => Alert.alert('Message', undefined, [...['❤️', '😂', '🔥', '👏'].map((emoji) => ({ text: `React ${emoji}`, onPress: async () => { await api.reactToGroupMessage(item.id, emoji, session.accessToken); setMessages((current) => current.map((message) => message.id === item.id ? { ...message, viewerReaction: emoji } : message)); } })), { text: 'Delete for me', style: 'destructive' as const, onPress: async () => { await api.deleteGroupMessage(item.id, 'me', session.accessToken); setMessages((current) => current.filter((message) => message.id !== item.id)); } }, ...(mine ? [{ text: 'Unsend for everyone', style: 'destructive' as const, onPress: async () => { await api.deleteGroupMessage(item.id, 'everyone', session.accessToken); setMessages((current) => current.map((message) => message.id === item.id ? { ...message, body: 'This message was deleted', deletedAt: new Date().toISOString() } : message)); } }] : []), { text: 'Cancel', style: 'cancel' as const }]);
+  const menu = (item: Message, mine: boolean) => Alert.alert('Message', undefined, [...WALL_QUICK_REACTIONS.map((emoji) => ({ text: `React ${emoji}`, onPress: async () => { await api.reactToGroupMessage(item.id, emoji, session.accessToken); setMessages((current) => current.map((message) => message.id === item.id ? { ...message, viewerReaction: emoji } : message)); } })), { text: 'Delete for me', style: 'destructive' as const, onPress: async () => { await api.deleteGroupMessage(item.id, 'me', session.accessToken); setMessages((current) => current.filter((message) => message.id !== item.id)); } }, ...(mine ? [{ text: 'Unsend for everyone', style: 'destructive' as const, onPress: async () => { await api.deleteGroupMessage(item.id, 'everyone', session.accessToken); setMessages((current) => current.map((message) => message.id === item.id ? { ...message, body: 'This message was deleted', deletedAt: new Date().toISOString() } : message)); } }] : []), { text: 'Cancel', style: 'cancel' as const }]);
   const saveName = async () => { if (!group || !nameDraft.trim()) return; try { const result = await api.updateMessageGroup(group.id, { name: nameDraft.trim() }, session.accessToken); setGroup(result.group || { ...group, name: nameDraft.trim() }); onRefresh(); } catch (error) { Alert.alert('Rename failed', error instanceof Error ? error.message : 'Please retry.'); } };
   const changeGroupPhoto = async () => { const permission = await ImagePicker.requestMediaLibraryPermissionsAsync(); if (!permission.granted) return; const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: .82, allowsEditing: true, aspect: [1, 1] }); if (result.canceled || !result.assets[0]) return; const asset = result.assets[0]; const type = imageMime(asset); try { await api.updateMessageGroupAvatar(id, { uri: asset.uri, name: asset.fileName || uploadName(asset.uri, 'group', type.includes('png') ? 'png' : 'jpg'), type }, session.accessToken); setGroup((current) => current ? { ...current, avatarUrl: asset.uri } : current); onRefresh(); } catch (error) { Alert.alert('Photo update failed', error instanceof Error ? error.message : 'Please retry.'); } };
   const memberMenu = (member: User) => { const memberId = String(member.id || member._id || ''); const admin = group?.admins?.includes(memberId); Alert.alert(userName(member), undefined, [{ text: admin ? 'Remove as admin' : 'Make admin', onPress: async () => { await api.setMessageGroupAdmin(id, memberId, !admin, session.accessToken); load(); } }, { text: 'Remove from group', style: 'destructive', onPress: async () => { await api.removeMessageGroupMember(id, memberId, session.accessToken); load(); } }, { text: 'Cancel', style: 'cancel' }]); };
@@ -768,11 +1053,11 @@ function GroupChatModal({ group: initialGroup, onClose, onRefresh, session }: { 
     const deleted = Boolean(item.deletedAt || item.deletedForEveryone);
     const media = resolveMediaUrl(item.image?.url || '');
     return <>{showDay ? <MessageDaySeparator createdAt={item.createdAt} /> : null}<View style={[styles.bubbleWrap, mine && styles.bubbleWrapMine]}>
-      <Pressable onLongPress={() => menu(item, mine)} style={[styles.bubble, mine && styles.bubbleMine, deleted && styles.deletedBubble]}>
+      <Pressable onLongPress={() => menu(item, mine)} style={[styles.bubble, item.mediaType === 'video' && !deleted && styles.videoMessageShell, mine && item.mediaType !== 'video' && styles.bubbleMine, deleted && styles.deletedBubble]}>
         {!mine && item.senderId ? <Text style={styles.groupSender}>{userName(group?.members?.find((member) => String(member.id || member._id) === String(item.senderId)))}</Text> : null}
         {deleted ? <View style={styles.deletedMessage}><PrototypeIcon color={colors.faint} name="delete" size={15} /><Text style={styles.deletedMessageText}>This message was deleted</Text></View> : <>{media ? <Image source={{ uri: media }} style={styles.messageImage} /> : null}{item.mediaType === 'audio' ? <VoiceBubble audio={item.audio} mine={mine} /> : item.mediaType === 'video' ? <VideoBubble video={item.video} mine={mine} /> : <Text style={[styles.bubbleText, mine && styles.bubbleTextMine]}>{preview(item)}</Text>}</>}
-        <Text style={[styles.bubbleTime, !deleted && mine && styles.bubbleTimeMine]}>{messageClock(item.createdAt)}</Text>
-        {item.viewerReaction ? <View style={styles.reactionBadge}><Text>{item.viewerReaction}</Text></View> : null}
+        {item.mediaType === 'video' && !deleted ? null : <Text style={[styles.bubbleTime, !deleted && mine && styles.bubbleTimeMine]}>{messageClock(item.createdAt)}</Text>}
+        {item.viewerReaction ? <View style={styles.reactionBadge}><MessageReactionGlyph emoji={item.viewerReaction} size={14} textStyle={styles.reactionText} /></View> : null}
       </Pressable>
     </View></>;
   };
@@ -890,7 +1175,7 @@ export function MessagesScreen({ onNavigate, session, initialTab = 'all' }: { on
   const storyRevealArmed = useRef(false);
   const [directSetupOpen, setDirectSetupOpen] = useState(false);
   const [inboxMenu, setInboxMenu] = useState<Conversation | null>(null);
-  const [presence, setPresence] = useState<Record<string, { active_now?: boolean; at_seen?: boolean }>>({});
+  const [presence, setPresence] = useState<Record<string, { active_now?: boolean; at_seen?: boolean; activeStatus?: User['activeStatus'] }>>({});
   const [directSettings, setDirectSettings] = useState<DirectSettings>({ enabled: false, priceStars: 100, callEnabled: false, callPriceStars: 500, callDurationMinutes: 5, callAutoDeclineAway: false });
   const selectedRef = useRef<Conversation | null>(null);
   const load = useCallback(async () => {
@@ -1148,11 +1433,12 @@ const styles = StyleSheet.create({
   chatTitle: { color: colors.text, fontSize: 15, fontWeight: '900' },
   chatNameLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   chatSub: { color: colors.faint, fontSize: 10, marginTop: 2 },
-  chatPresenceLine: { position: 'absolute', zIndex: 12, top: 36, left: 93, maxWidth: 220, minHeight: 20, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.bg, paddingRight: 5 },
+  chatPresenceLine: { position: 'absolute', zIndex: 12, top: 36, left: 93, right: 92, minHeight: 20, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.bg, paddingRight: 5 },
   chatActiveNow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   chatActiveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#56D39A' },
   chatActiveText: { color: '#56D39A', fontSize: 10, fontWeight: '800' },
-  chatStatusPill: { maxWidth: 94, height: 20, flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 10, backgroundColor: 'rgba(255,255,255,.05)', paddingHorizontal: 8 },
+  chatStatusPill: { minWidth: 0, maxWidth: '100%', height: 20, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 10, backgroundColor: 'rgba(255,255,255,.05)', paddingHorizontal: 8 },
+  chatStatusIcon: { color: colors.faint, fontSize: 10, lineHeight: 13 },
   chatStatusText: { flexShrink: 1, color: colors.faint, fontSize: 9, fontWeight: '700' },
   headerIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
   chatList: { paddingHorizontal: 16, paddingBottom: 14, gap: 9, flexGrow: 1 },
@@ -1168,7 +1454,7 @@ const styles = StyleSheet.create({
   messageDaySeparatorText: { color: colors.muted, fontSize: 9, fontWeight: '800' },
   bubbleWrap: { alignItems: 'flex-start' },
   bubbleWrapMine: { alignItems: 'flex-end' },
-  bubble: { position: 'relative', width: '82%', borderRadius: 17, borderBottomLeftRadius: 5, paddingHorizontal: 12, paddingTop: 9, paddingBottom: 23, backgroundColor: colors.surface2 },
+  bubble: { position: 'relative', maxWidth: '82%', minWidth: 92, borderRadius: 17, borderBottomLeftRadius: 5, paddingHorizontal: 12, paddingTop: 9, paddingBottom: 23, backgroundColor: colors.surface2 },
   bubbleMine: { borderBottomLeftRadius: 17, borderBottomRightRadius: 5, backgroundColor: colors.blue },
   deletedBubble: { backgroundColor: colors.surface2, borderBottomLeftRadius: 5, borderBottomRightRadius: 17 },
   deletedMessage: { flexDirection: 'row', alignItems: 'center', gap: 7 },
@@ -1209,11 +1495,21 @@ const styles = StyleSheet.create({
   waveBarMine: { backgroundColor: 'rgba(10,12,15,.62)' },
   mediaDuration: { color: colors.faint, fontSize: 10, fontWeight: '800' },
   mediaDurationMine: { color: 'rgba(10,12,15,.62)' },
-  videoBubble: { minWidth: 170, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  videoBubbleMine: {},
-  videoIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(156,203,255,.14)', alignItems: 'center', justifyContent: 'center' },
-  videoIconMine: { backgroundColor: 'rgba(10,12,15,.16)' },
-  videoCopy: { flex: 1, minWidth: 0 },
+  videoMessageShell: { width: 190, maxWidth: 190, minWidth: 190, borderRadius: 0, paddingHorizontal: 0, paddingTop: 0, paddingBottom: 0, backgroundColor: 'transparent' },
+  videoCircleBubble: { width: 184, height: 184, borderRadius: 92, overflow: 'hidden', borderWidth: 2, borderColor: 'rgba(156,203,255,.55)', backgroundColor: colors.surface2, alignItems: 'center', justifyContent: 'center' },
+  videoCircleMedia: { width: '100%', height: '100%' },
+  videoCirclePlay: { position: 'absolute', width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(5,8,11,.58)' },
+  videoCircleDuration: { position: 'absolute', bottom: 9, borderRadius: 9, backgroundColor: 'rgba(5,8,11,.78)', paddingHorizontal: 7, paddingVertical: 3 },
+  videoCircleDurationText: { color: '#FFF', fontSize: 9, fontWeight: '900' },
+  videoRecorderModal: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(5,8,11,.97)', paddingHorizontal: 25 },
+  videoRecorderCircle: { width: 244, height: 244, borderRadius: 122, overflow: 'hidden', borderWidth: 2, borderColor: 'rgba(156,203,255,.5)', backgroundColor: colors.surface2, alignItems: 'center', justifyContent: 'center', marginTop: 22 },
+  videoRecorderPreview: { width: '100%', height: '100%' },
+  videoRecorderPlaceholder: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center', backgroundColor: '#121A24' },
+  videoRecorderPlay: { position: 'absolute', width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(5,8,11,.58)' },
+  videoRecordingRing: { position: 'absolute', top: 5, right: 5, bottom: 5, left: 5, borderWidth: 3, borderColor: '#F17878', borderRadius: 117 },
+  videoRecorderTime: { color: colors.text, fontSize: 27, fontWeight: '900', marginTop: 20 },
+  videoRecorderButton: { width: 86, height: 86, borderRadius: 43, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.blue, marginTop: 20 },
+  videoRecorderStop: { backgroundColor: '#F17878' },
   videoTitle: { color: colors.text, fontSize: 13, fontWeight: '900' },
   videoTitleMine: { color: colors.bg },
   composerWrap: { borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.bg, paddingTop: 7 },
@@ -1230,6 +1526,7 @@ const styles = StyleSheet.create({
   replyPreviewTitle: { color: colors.blue, fontSize: 10, fontWeight: '900' },
   replyPreviewBody: { color: colors.faint, fontSize: 11, marginTop: 2 },
   inputBar: { flexDirection: 'row', gap: 8, paddingHorizontal: 10, paddingBottom: 7, alignItems: 'flex-end' },
+  composerOutsideAction: { width: 34, height: 44, alignItems: 'center', justifyContent: 'center' },
   composerPill: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', borderRadius: 23, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface, paddingLeft: 4, paddingRight: 4 },
   inlineAction: { width: 30, height: 36, alignItems: 'center', justifyContent: 'center' },
   inputIcon: { width: 30, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
@@ -1245,6 +1542,25 @@ const styles = StyleSheet.create({
   recordingBars: { flex: 1, minWidth: 40, height: 26, flexDirection: 'row', alignItems: 'center', gap: 2, overflow: 'hidden' },
   recordingBar: { width: 3, borderRadius: 2, backgroundColor: colors.blue },
   stopButton: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.blue, alignItems: 'center', justifyContent: 'center' },
+  voiceRecorderModal: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(5,8,11,.97)', paddingHorizontal: 28 },
+  voiceRecorderCancel: { position: 'absolute', top: Platform.OS === 'ios' ? 62 : 28, right: 22, padding: 10 },
+  voiceRecorderCancelText: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  voiceRecorderTitle: { color: colors.text, fontSize: 21, fontWeight: '900' },
+  voiceRecorderHint: { color: colors.faint, fontSize: 12, marginTop: 18 },
+  voiceRecorderWave: { height: 52, width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3, marginTop: 16, overflow: 'hidden' },
+  voiceRecorderBar: { width: 3, borderRadius: 2, backgroundColor: colors.blue },
+  voiceRecorderTime: { color: colors.text, fontSize: 27, fontWeight: '900', marginTop: 8 },
+  voiceRecorderButton: { width: 88, height: 88, borderRadius: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.blue, marginTop: 20 },
+  voiceRecorderButtonLive: { backgroundColor: colors.blue },
+  voicePreviewActions: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, marginTop: 24 },
+  voicePreviewIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.line, borderRadius: 24, backgroundColor: colors.surface },
+  voicePreviewSendIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24, backgroundColor: colors.blue },
+  voicePreviewSecondary: { minWidth: 92, height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: colors.line, borderRadius: 22, backgroundColor: colors.surface },
+  voicePreviewActionText: { color: colors.text, fontSize: 11, fontWeight: '800' },
+  voicePreviewDeleteText: { color: '#F17878', fontSize: 11, fontWeight: '800' },
+  voicePreviewSend: { minWidth: 88, height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 22, backgroundColor: colors.blue },
+  voicePreviewSendText: { color: colors.bg, fontSize: 12, fontWeight: '900' },
+  voiceRecorderFoot: { color: colors.faint, fontSize: 11, marginTop: 24 },
   requestPanel: { borderTopWidth: 1, borderTopColor: colors.line, paddingHorizontal: 18, paddingTop: 14, paddingBottom: 10 },
   requestTitle: { color: colors.text, fontSize: 14, fontWeight: '900', textAlign: 'center' },
   requestCopy: { color: colors.faint, fontSize: 11, textAlign: 'center', marginTop: 4 },
@@ -1297,13 +1613,63 @@ const styles = StyleSheet.create({
   contextAction: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(255,255,255,.09)', paddingHorizontal: 15 },
   contextActionText: { color: colors.text, fontSize: 14, fontWeight: '500' },
   contextDanger: { color: '#F17878' },
-  messageActionOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(2,4,8,.66)', paddingHorizontal: 12, paddingBottom: Platform.OS === 'ios' ? 34 : 18 },
-  messageActionStack: { gap: 9 },
-  reactionPicker: { minHeight: 58, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', borderRadius: 18, borderWidth: 1, borderColor: 'rgba(255,255,255,.09)', backgroundColor: '#181D25', paddingHorizontal: 8 },
-  reactionChoice: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center', borderRadius: 23 },
-  reactionChoiceText: { fontSize: 25 },
-  messageActionMenu: { overflow: 'hidden', borderRadius: 18, borderWidth: 1, borderColor: 'rgba(255,255,255,.09)', backgroundColor: '#181D25' },
+  messageActionOverlay: { flex: 1, justifyContent: 'center', backgroundColor: 'rgba(2,4,8,.60)', paddingHorizontal: 22, paddingVertical: 40 },
+  messageActionStack: { width: '100%', maxWidth: 360, alignSelf: 'center', gap: 12 },
+  hiddenActionStack: { display: 'none' },
+  reactionPicker: { minHeight: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', borderRadius: 27, borderWidth: 1, borderColor: 'rgba(255,255,255,.09)', backgroundColor: '#181D25', paddingHorizontal: 6, shadowColor: '#000', shadowOpacity: .45, shadowRadius: 18, elevation: 16 },
+  reactionPickerExpanded: { minHeight: 104, flexWrap: 'wrap', justifyContent: 'flex-start', paddingVertical: 4 },
+  reactionChoice: { width: 42, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
+  reactionChoiceSelected: { backgroundColor: 'rgba(78,145,230,.42)' },
+  reactionChoiceText: { width: '100%', height: '100%', fontSize: 23, lineHeight: 44, textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
+  reactionMore: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 19, backgroundColor: 'rgba(255,255,255,.08)' },
+  allReactionsOverlay: { position: 'absolute', zIndex: 30, top: 0, right: 0, bottom: 0, left: 0, justifyContent: 'flex-end', backgroundColor: 'rgba(2,4,8,.68)' },
+  allReactionsSheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, borderBottomWidth: 0, borderColor: 'rgba(255,255,255,.08)', backgroundColor: '#11161E', paddingHorizontal: 28, paddingTop: 10, paddingBottom: Platform.OS === 'ios' ? 34 : 24 },
+  allReactionsHandle: { width: 34, height: 4, alignSelf: 'center', borderRadius: 2, backgroundColor: 'rgba(255,255,255,.35)', marginBottom: 18 },
+  allReactionsGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  allReactionChoice: { width: '20%', aspectRatio: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 14 },
+  allReactionChoiceSelected: { backgroundColor: 'rgba(78,145,230,.30)' },
+  allReactionEmoji: { width: '100%', height: '100%', fontSize: 29, textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
+  allReactionsHint: { marginTop: 10, color: colors.faint, fontSize: 10, textAlign: 'center' },
+  messageActionPreview: { maxWidth: '82%', alignSelf: 'flex-start', borderRadius: 18, borderBottomLeftRadius: 5, backgroundColor: '#20242B', paddingHorizontal: 15, paddingVertical: 11 },
+  messageActionPreviewMine: { alignSelf: 'flex-end', borderBottomLeftRadius: 18, borderBottomRightRadius: 5, backgroundColor: colors.blue },
+  messageActionPreviewText: { color: colors.text, fontSize: 14, lineHeight: 19 },
+  messageActionPreviewTextMine: { color: colors.bg },
+  messageActionPreviewTime: { marginTop: 4, color: colors.faint, fontSize: 9, textAlign: 'right' },
+  messageActionPreviewTimeMine: { color: 'rgba(5,13,22,.58)' },
+  messageActionMenu: { width: 248, alignSelf: 'flex-end', overflow: 'hidden', borderRadius: 16, borderWidth: 1, borderColor: 'rgba(255,255,255,.09)', backgroundColor: '#20242B', shadowColor: '#000', shadowOpacity: .46, shadowRadius: 22, elevation: 18 },
+  selectedMessageWrap: { borderRadius: 14, backgroundColor: 'rgba(112,169,255,.13)' },
+  messageSelectionMark: { position: 'absolute', left: -2, top: '50%', width: 22, height: 22, marginTop: -11, borderRadius: 11, borderWidth: 1, borderColor: colors.muted, alignItems: 'center', justifyContent: 'center' },
+  messageSelectionMarkActive: { borderColor: colors.blue, backgroundColor: colors.blue },
+  selectionToolbar: { position: 'absolute', zIndex: 80, left: 0, right: 0, bottom: 0, minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: '#0D1015', paddingHorizontal: 12, paddingTop: 10 },
+  selectionToolbarButton: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,.05)' },
+  selectionToolbarCount: { flex: 1, color: colors.text, fontSize: 14, fontWeight: '800' },
   filterSheet: { maxHeight: '82%', borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, borderBottomWidth: 0, borderColor: colors.line, backgroundColor: '#0D1015', paddingHorizontal: 20, paddingTop: 10, paddingBottom: Platform.OS === 'ios' ? 26 : 18 },
+  attachmentBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(2,4,8,.70)' },
+  attachmentSheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, borderBottomWidth: 0, borderColor: colors.line, backgroundColor: '#0D1117', paddingHorizontal: 20, paddingTop: 9, paddingBottom: Platform.OS === 'ios' ? 30 : 22 },
+  attachmentRow: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  attachmentIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#172131' },
+  attachmentCopy: { flex: 1, minWidth: 0 },
+  attachmentTitle: { color: colors.text, fontSize: 14, fontWeight: '900' },
+  attachmentSubtitle: { color: colors.faint, fontSize: 11, marginTop: 3 },
+  directOfferScreen: { flex: 1, backgroundColor: '#080B0F' },
+  directOfferHeader: { height: 66, flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: 1, borderBottomColor: colors.line, paddingHorizontal: 16 },
+  directOfferBack: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
+  directOfferName: { color: colors.text, fontSize: 15, fontWeight: '900' },
+  directOfferLabel: { color: colors.blue, fontSize: 10, marginTop: 2 },
+  directOfferContent: { paddingHorizontal: 22, paddingTop: 28, paddingBottom: 150 },
+  directOfferHero: { alignItems: 'center', borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: 26 },
+  directOfferTitle: { color: colors.text, fontSize: 21, fontWeight: '900', textAlign: 'center', marginTop: 12 },
+  directOfferLead: { color: colors.muted, fontSize: 13, lineHeight: 20, textAlign: 'center', marginTop: 8 },
+  directOfferFeature: { flexDirection: 'row', gap: 14, paddingVertical: 17 },
+  directOfferFeatureIcon: { width: 38, height: 38, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(156,203,255,.32)', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(156,203,255,.07)' },
+  directOfferFeatureTitle: { color: colors.text, fontSize: 13, fontWeight: '900' },
+  directOfferFeatureCopy: { color: colors.muted, fontSize: 11, lineHeight: 17, marginTop: 4 },
+  directOfferActions: { position: 'absolute', right: 0, bottom: 0, left: 0, borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: '#080B0F', paddingHorizontal: 20, paddingTop: 12, paddingBottom: Platform.OS === 'ios' ? 28 : 18 },
+  directOfferIncluded: { height: 42, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(156,203,255,.45)', borderRadius: 22, marginBottom: 8 },
+  directOfferIncludedText: { color: colors.blue, fontSize: 12, fontWeight: '900' },
+  directOfferButton: { height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 14, backgroundColor: colors.blue },
+  directOfferButtonText: { color: colors.bg, fontSize: 13, fontWeight: '900' },
+  directOfferBalance: { color: '#E9B85D', fontSize: 10, textAlign: 'center', marginTop: 8 },
   filterHead: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   filterTitle: { color: colors.text, fontSize: 20, fontWeight: '900' },
   filterClose: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
@@ -1324,9 +1690,11 @@ const styles = StyleSheet.create({
   timerLabel: { flex: 1, color: colors.text, fontSize: 14, fontWeight: '800' },
   timerNotice: { color: colors.faint, fontSize: 10, lineHeight: 15, marginTop: 12 },
   disappearingViewer: { flex: 1, backgroundColor: '#000' },
-  viewerHead: { height: 66, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14 },
+  viewerHead: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingBottom: 10 },
+  viewerClose: { width: 42, height: 42, flexShrink: 0, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,.10)' },
   viewerContent: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 22 },
   viewerMedia: { width: '100%', height: '100%' },
+  viewerVoice: { width: '100%', maxWidth: 360 },
   viewerText: { color: '#FFF', fontSize: 24, lineHeight: 34, textAlign: 'center', fontWeight: '700' },
   directSetupSheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, borderBottomWidth: 0, borderColor: colors.line, backgroundColor: '#1B212C', paddingHorizontal: 20, paddingTop: 10, paddingBottom: Platform.OS === 'ios' ? 28 : 20 },
   settingRow: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 14, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,.07)', paddingVertical: 9 },

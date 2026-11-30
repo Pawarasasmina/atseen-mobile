@@ -15,6 +15,15 @@ let sessionUpdater: ((session: Session | null) => void | Promise<void>) | null =
 let unauthorizedHandler: (() => void) | null = null;
 let refreshPromise: Promise<{ accessToken: string; refreshToken: string }> | null = null;
 
+class ApiRequestError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiRequestError';
+    this.status = status;
+  }
+}
+
 export const setAccessTokenProvider = (provider: (() => string) | null) => { accessTokenProvider = provider; };
 export const setRefreshTokenProvider = (provider: (() => string) | null) => { refreshTokenProvider = provider; };
 export const setSessionUpdater = (handler: ((session: Session | null) => void | Promise<void>) | null) => { sessionUpdater = handler; };
@@ -43,7 +52,7 @@ async function refreshAccessToken() {
     refreshPromise = fetch(`${API_BASE_URL}/auth/refresh`, { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json', Origin: API_REQUEST_ORIGIN, 'X-Requested-With': 'XMLHttpRequest', 'X-OnlyMe-Client': 'mobile' }, body: JSON.stringify({ refreshToken }) })
       .then(async (response) => {
         const body = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(apiErrorMessage(body, response.status));
+        if (!response.ok) throw new ApiRequestError(apiErrorMessage(body, response.status), response.status);
         const accessToken = body?.data?.accessToken;
         if (!accessToken) throw new Error('Session refresh failed.');
         return { accessToken: accessToken as string, refreshToken: String(body?.data?.refreshToken || refreshToken) };
@@ -89,11 +98,15 @@ async function request<T>(path: string, options: RequestInit = {}, explicitAcces
         const session = { accessToken: refreshed.accessToken, refreshToken: refreshed.refreshToken, user: me.user };
         await sessionUpdater?.(session);
         return request<T>(path, options, refreshed.accessToken, false, onUploadProgress);
-      } catch {
-        unauthorizedHandler?.();
+      } catch (refreshError) {
+        // A timeout, offline transition, or temporary backend failure does not
+        // invalidate the saved session. Log out only when the server explicitly
+        // rejects the refresh credentials.
+        if (refreshError instanceof ApiRequestError && [401, 403].includes(refreshError.status)) unauthorizedHandler?.();
+        throw refreshError;
       }
     }
-    throw new Error(apiErrorMessage(body, response.status));
+    throw new ApiRequestError(apiErrorMessage(body, response.status), response.status);
   }
   onUploadProgress?.(100);
   return body.data as T;
@@ -239,7 +252,7 @@ export const api = {
   transcribeVoiceNote: (file: PickedUpload, accessToken?: string) => request<{ confidence?: number; emptySpeech?: boolean; language?: string; provider?: string; transcript?: string }>('/voice/transcribe', { method: 'POST', body: uploadForm(file, {}, 'audio') }, accessToken || ''),
 
   listConversations: (accessToken?: string) => request<{ conversations: Conversation[] }>('/messages/conversations', {}, accessToken || ''),
-  listMessagePresence: (ids: string[], accessToken?: string) => request<{ items: { userId: string; active_now?: boolean; at_seen?: boolean }[] }>(`/presence?ids=${encodeURIComponent(ids.join(','))}`, {}, accessToken || ''),
+  listMessagePresence: (ids: string[], accessToken?: string) => request<{ items: { userId: string; active_now?: boolean; at_seen?: boolean; activeStatus?: User['activeStatus'] }[] }>(`/presence?ids=${encodeURIComponent(ids.join(','))}`, {}, accessToken || ''),
   searchMessagePeople: (query: string, accessToken?: string) => request<{ people: User[] }>(`/messages/people?q=${encodeURIComponent(query.trim())}`, {}, accessToken || ''),
   listMessageGroups: (accessToken?: string) => request<{ groups: MessageGroup[] }>('/messages/groups', {}, accessToken || ''),
   createMessageGroup: (name: string, memberIds: string[], accessToken?: string) => request<{ group: MessageGroup }>('/messages/groups', { method: 'POST', body: JSON.stringify({ name, memberIds }) }, accessToken || ''),
@@ -282,14 +295,16 @@ export const api = {
   blockMessageUser: (userId: string, accessToken?: string) => request<Record<string, unknown>>(`/messages/blocks/${userId}`, { method: 'PUT', body: JSON.stringify({}) }, accessToken || ''),
   unblockMessageUser: (userId: string, accessToken?: string) => request<Record<string, unknown>>(`/messages/blocks/${userId}`, { method: 'DELETE' }, accessToken || ''),
   reactToMessage: (messageId: string, emoji: string, accessToken?: string) => request<{ message?: Message }>(`/messages/${messageId}/reaction`, { method: 'PUT', body: JSON.stringify({ emoji }) }, accessToken || ''),
+  removeMessageReaction: (messageId: string, accessToken?: string) => request<{ message?: Message }>(`/messages/${messageId}/reaction`, { method: 'DELETE' }, accessToken || ''),
   deleteMessage: (messageId: string, scope: 'me' | 'everyone' = 'me', accessToken?: string) => request<{ message?: Message }>(`/messages/${messageId}?scope=${scope}`, { method: 'DELETE' }, accessToken || ''),
   forwardMessage: (messageId: string, targets: { id: string; type: 'direct' | 'group' }[], accessToken?: string) => request<Record<string, unknown>>(`/messages/${messageId}/forward`, { method: 'POST', body: JSON.stringify({ targets }) }, accessToken || ''),
   openDisappearingMessage: (messageId: string, accessToken?: string) => request<{ message: Message }>(`/messages/${messageId}/open`, { method: 'PUT', body: JSON.stringify({}) }, accessToken || ''),
-  consumeDisappearingMessage: (messageId: string, accessToken?: string) => request<Record<string, unknown>>(`/messages/${messageId}/consume`, { method: 'PUT', body: JSON.stringify({}) }, accessToken || ''),
+  consumeDisappearingMessage: (messageId: string, accessToken?: string) => request<{ message: Message }>(`/messages/${messageId}/consume`, { method: 'PUT', body: JSON.stringify({}) }, accessToken || ''),
   acceptRequest: (userId: string, accessToken?: string) => request<{ status?: string }>(`/messages/requests/${userId}/accept`, { method: 'POST', body: JSON.stringify({}) }, accessToken || ''),
   declineRequest: (userId: string, accessToken?: string) => request<{ status?: string }>(`/messages/requests/${userId}`, { method: 'DELETE' }, accessToken || ''),
   listDirectAccessWindows: (accessToken?: string) => request<{ windows: DirectAccessWindow[] }>('/messages/direct-access/windows?limit=100', {}, accessToken || ''),
-  getDirectAccessOffer: (creatorId: string, accessToken?: string) => request<{ enabled?: boolean; priceStars?: number; callEnabled?: boolean; callPriceStars?: number; callDurationMinutes?: number; callAutoDeclineAway?: boolean; durationHours?: number; fanMessageLimit?: number; typicalReplyHours?: number | null }>(`/messages/direct-access/offers/${creatorId}`, {}, accessToken || ''),
+  getDirectAccessOffer: (creatorId: string, accessToken?: string) => request<{ enabled?: boolean; priceStars?: number; walletBalance?: number; callEnabled?: boolean; callPriceStars?: number; callDurationMinutes?: number; callAutoDeclineAway?: boolean; durationHours?: number; fanMessageLimit?: number; typicalReplyHours?: number | null; premiumAllowance?: { available?: boolean } }>(`/messages/direct-access/offers/${creatorId}`, {}, accessToken || ''),
+  openDirectAccessWindow: (creatorId: string, idempotencyKey: string, source: 'PAID' | 'PREMIUM_INCLUDED' = 'PAID', accessToken?: string) => request<{ window: DirectAccessWindow }>(`/messages/direct-access/windows/${creatorId}`, { method: 'POST', body: JSON.stringify({ idempotencyKey, source }) }, accessToken || ''),
 
   getUnifiedMe: (accessToken?: string) => request<UnifiedProfile>('/profiles/me', {}, accessToken || ''),
   getOwnViewers: (accessToken?: string) => request<ProfileViewers>('/profiles/me/viewers?limit=30', {}, accessToken || ''),

@@ -50,6 +50,14 @@
           "photosPermission": "Allow OnlyMe to select media for upload."
         }
       ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow OnlyMe to record video circles.",
+          "microphonePermission": "Allow OnlyMe to include audio in video circles.",
+          "recordAudioAndroid": true
+        }
+      ],
       "expo-video"
     ]
   }
