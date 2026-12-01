@@ -18,6 +18,7 @@
   atSeenActive?: boolean;
   statusLine?: string;
   personalLine?: string;
+  read_receipts?: boolean;
 };
 
 export type ActiveStatus = {
@@ -126,9 +127,10 @@ export type Message = {
   image?: { url?: string; width?: number; height?: number } | null;
   audio?: { url?: string; duration?: number; waveform?: number[] } | null;
   video?: { url?: string; duration?: number; width?: number; height?: number } | null;
-  gift?: { name?: string; stars?: number; imageUrl?: string } | null;
+  gift?: { giftId?: string; id?: string; name?: string; caption?: string; stars?: number; imageUrl?: string; displayScale?: number; imagePositionX?: number; imagePositionY?: number; idleMotion?: string; motionDelay?: number; showShine?: boolean; showHalo?: boolean; effectFamily?: string; celebrationTier?: string; objectEffect?: string; animationConfigured?: boolean } | null;
   sharedContent?: { contentType?: string; title?: string; previewText?: string; imageUrl?: string; author?: User | null } | null;
   readAt?: string | null;
+  delivered?: boolean;
   reactions?: { emoji?: string; userId?: string; count?: number }[];
   viewerReaction?: string | null;
   deletedForEveryone?: boolean;
@@ -143,7 +145,7 @@ export type Message = {
   locked?: boolean;
 };
 
-export type ChatGift = { id: string; name: string; imageUrl?: string; stars: number; receivedCount?: number };
+export type ChatGift = { id: string; name: string; caption?: string; description?: string; imageUrl?: string; stars: number; receivedCount?: number; displayScale?: number; imagePositionX?: number; imagePositionY?: number; idleMotion?: string; motionDelay?: number; showShine?: boolean; showHalo?: boolean; effectFamily?: string; celebrationTier?: string; objectEffect?: string; animationConfigured?: boolean; category?: { id?: string; name?: string; sortOrder?: number } };
 export type MessageGroup = { id: string; name: string; description?: string; avatarUrl?: string; members?: User[]; admins?: string[]; createdBy?: string; unreadCount?: number; archived?: boolean; muted?: boolean; pinned?: boolean; manualUnread?: boolean; lastMessage?: Message; permissions?: { editGroupInfo?: string; addMembers?: string } };
 
 export type Conversation = {

@@ -141,6 +141,16 @@ export type ExperienceDraftPayload = {
 export type ChapterPayload = { blocks: SeenBlock[]; isPreview: boolean; releaseMode: 'IMMEDIATE'; statusVersion: number; title: string };
 export type PickedUpload = { uri: string; name?: string; type?: string };
 
+export type PaidCall = {
+  id: string; type: 'AUDIO' | 'VIDEO'; status: string; direction: 'INCOMING' | 'OUTGOING';
+  caller: { id: string; displayName?: string; username?: string; avatarUrl?: string | null };
+  recipient: { id: string; displayName?: string; username?: string; avatarUrl?: string | null };
+  paid: boolean; topic?: string; priority?: boolean; priceStars?: number; durationLimitSeconds?: number;
+  settlementStatus?: string; scheduledFor?: string | null; rescheduleRequestedAt?: string | null;
+  rescheduleRequestedBy?: string | null; endedAt?: string | null; createdAt?: string;
+  connectedAt?: string | null; durationSeconds?: number; endReason?: string;
+};
+
 function uploadForm(file: PickedUpload, fields: Record<string, string | number | boolean | undefined | null>, fieldName = 'file') {
   const body = new FormData();
   const name = file.name || file.uri.split('/').pop() || 'upload.jpg';
@@ -199,9 +209,13 @@ export const api = {
   removeDream: (id: string, version?: number) => request<unknown>(`/dreams/mine/${id}`, { method: 'DELETE', body: JSON.stringify({ version }) }),
   getWorldManagement: (id: string) => request<{ publication: ExperiencePublication; management: { seatStatus: { capacity: number | null; occupiedSeats: number; unlimited: boolean }; subscription: { priceStars: number | null } } }>(`/publications/mine/${id}/world-management`),
   updateDirectAccess: (payload: { enabled: boolean; priceStars: number; callEnabled: boolean; callPriceStars: number; callDurationMinutes: number; callAutoDeclineAway: boolean }) => request<unknown>('/messages/direct-access/settings', { method: 'PUT', body: JSON.stringify(payload) }),
-  getWallet: () => request<{ wallet: { starsPerUsd?: number } }>('/wallet'),
-  requestPaidCall: (creatorId: string, type: 'AUDIO' | 'VIDEO', idempotencyKey: string, topic: string, priority: boolean, accessToken?: string) => request<{ call?: { id: string; priceStars?: number; settlementStatus?: string } }>(`/calls/requests/${encodeURIComponent(creatorId)}`, { method: 'POST', body: JSON.stringify({ type, idempotencyKey, topic: topic.trim(), priority }) }, accessToken || ''),
+  getWallet: () => request<{ wallet: { balance?: number; starsPerUsd?: number } }>('/wallet'),
+  requestPaidCall: (creatorId: string, type: 'AUDIO' | 'VIDEO', idempotencyKey: string, topic: string, priority: boolean, accessToken?: string) => request<{ call?: Partial<PaidCall> & { id: string } }>(`/calls/requests/${encodeURIComponent(creatorId)}`, { method: 'POST', body: JSON.stringify({ type, idempotencyKey, topic: topic.trim(), priority }) }, accessToken || ''),
   getPaidCallOffer: (creatorId: string, accessToken?: string) => request<{ enabled?: boolean; priceStars?: number; priorityPriceStars?: number; durationMinutes?: number; walletBalance?: number }>(`/calls/offers/${encodeURIComponent(creatorId)}`, {}, accessToken || ''),
+  getCallConfiguration: () => request<{ iceServers?: RTCIceServer[] }>('/calls/configuration'),
+  getCallHistory: () => request<{ calls?: PaidCall[] }>('/calls/history'),
+  schedulePaidCall: (callId: string, scheduledFor: string) => request<{ call: PaidCall }>(`/calls/requests/${encodeURIComponent(callId)}/schedule`, { method: 'PATCH', body: JSON.stringify({ scheduledFor }) }),
+  requestCallReschedule: (callId: string) => request<{ call: PaidCall }>(`/calls/requests/${encodeURIComponent(callId)}/reschedule`, { method: 'POST' }),
   login: (email: string, password: string) => request<Session>('/auth/login', { method: 'POST', body: JSON.stringify({ email: email.trim().toLowerCase(), password }) }, '', false),
   me: (accessToken?: string) => request<{ user: Session['user'] }>('/auth/me', {}, accessToken || ''),
   listSeens: (accessToken?: string) => request<{ items: Seen[] }>('/publications/seen?page=1&limit=20&tab=seen', {}, accessToken || ''),
@@ -288,13 +302,14 @@ export const api = {
   sendVideoNote: (userId: string, file: PickedUpload, fields: { clientMessageId: string; directAccessWindowId?: string | null; disappearAfterSeconds?: number | null }, accessToken?: string) => request<{ message: Message; conversationStatus?: string; directAccessWindow?: DirectAccessWindow | null }>(`/messages/conversations/${userId}/video-note`, { method: 'POST', body: uploadForm(file, { clientMessageId: fields.clientMessageId, directAccessWindowId: fields.directAccessWindowId || undefined, disappearAfterSeconds: fields.disappearAfterSeconds ?? undefined }, 'video') }, accessToken || ''),
   sendImageMessage: (userId: string, file: PickedUpload, fields: { clientMessageId: string; directAccessWindowId?: string | null; disappearAfterSeconds?: number | null }, accessToken?: string) => request<{ message: Message; conversationStatus?: string; directAccessWindow?: DirectAccessWindow | null }>(`/messages/conversations/${userId}/image`, { method: 'POST', body: uploadForm(file, { clientMessageId: fields.clientMessageId, directAccessWindowId: fields.directAccessWindowId || undefined, disappearAfterSeconds: fields.disappearAfterSeconds ?? undefined }, 'image') }, accessToken || ''),
   listChatGifts: (recipientId: string, accessToken?: string) => request<{ gifts: ChatGift[]; mostGifted?: ChatGift[] }>(`/messages/gifts?recipientId=${encodeURIComponent(recipientId)}`, {}, accessToken || ''),
-  sendChatGift: (userId: string, giftId: string, idempotencyKey: string, message = '', disappearAfterSeconds: number | null = null, accessToken?: string) => request<{ message: Message }>(`/messages/conversations/${userId}/gifts`, { method: 'POST', body: JSON.stringify({ giftId, idempotencyKey, message, disappearAfterSeconds, sourceType: 'DIRECT', visibility: 'EVERYONE' }) }, accessToken || ''),
+  sendChatGift: (userId: string, giftId: string, idempotencyKey: string, message = '', disappearAfterSeconds: number | null = null, accessToken?: string, visibility: 'EVERYONE' | 'RECIPIENT_ONLY' = 'EVERYONE') => request<{ message: Message; gift?: ChatGift; wallet?: { balance?: number } }>(`/messages/conversations/${userId}/gifts`, { method: 'POST', body: JSON.stringify({ giftId, idempotencyKey, message, disappearAfterSeconds, sourceType: 'DIRECT', visibility }) }, accessToken || ''),
   archiveConversation: (userId: string, archived = true, accessToken?: string) => request<{ archived?: boolean }>(`/messages/conversations/${userId}/archive`, { method: 'PUT', body: JSON.stringify({ archived }) }, accessToken || ''),
   muteConversation: (userId: string, muted = true, accessToken?: string) => request<{ muted?: boolean }>(`/messages/conversations/${userId}/mute`, { method: 'PUT', body: JSON.stringify({ muted }) }, accessToken || ''),
   updateConversationState: (userId: string, state: { pinned?: boolean; manualUnread?: boolean }, accessToken?: string) => request<{ pinned?: boolean; manualUnread?: boolean }>(`/messages/conversations/${userId}/state`, { method: 'PUT', body: JSON.stringify(state) }, accessToken || ''),
   updateMessageGroupState: (groupId: string, state: { pinned?: boolean; manualUnread?: boolean }, accessToken?: string) => request<{ pinned?: boolean; manualUnread?: boolean }>(`/messages/groups/${groupId}/state`, { method: 'PUT', body: JSON.stringify(state) }, accessToken || ''),
   deleteConversation: (userId: string, accessToken?: string) => request<Record<string, unknown>>(`/messages/conversations/${userId}`, { method: 'DELETE' }, accessToken || ''),
   reportConversation: (userId: string, reason = 'OTHER', accessToken?: string) => request<Record<string, unknown>>(`/messages/conversations/${userId}/report`, { method: 'POST', body: JSON.stringify({ reason }) }, accessToken || ''),
+  reportMessage: (messageId: string, reason = 'OTHER', details = '', accessToken?: string) => request<Record<string, unknown>>(`/messages/${messageId}/report`, { method: 'POST', body: JSON.stringify({ reason, details }) }, accessToken || ''),
   blockMessageUser: (userId: string, accessToken?: string) => request<Record<string, unknown>>(`/messages/blocks/${userId}`, { method: 'PUT', body: JSON.stringify({}) }, accessToken || ''),
   unblockMessageUser: (userId: string, accessToken?: string) => request<Record<string, unknown>>(`/messages/blocks/${userId}`, { method: 'DELETE' }, accessToken || ''),
   reactToMessage: (messageId: string, emoji: string, accessToken?: string) => request<{ message?: Message }>(`/messages/${messageId}/reaction`, { method: 'PUT', body: JSON.stringify({ emoji }) }, accessToken || ''),
