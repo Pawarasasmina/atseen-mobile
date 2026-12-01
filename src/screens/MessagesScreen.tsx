@@ -12,6 +12,8 @@ import * as Clipboard from 'expo-clipboard';
 import { WALL_QUICK_REACTIONS, WALL_REACTIONS } from '../reactionSet';
 import { Avatar } from '../components/Avatar';
 import { BottomNav } from '../components/BottomNav';
+import { DirectAccessSettingsScreen } from '../components/DirectAccessSettingsScreen';
+import { DirectAccessOfferScreen } from '../components/DirectAccessOfferScreen';
 import { ScreenState, SkeletonRows } from '../components/ScreenState';
 import { api, resolveMediaUrl } from '../services/api';
 import { getMessageSocket } from '../services/messageSocket';
@@ -546,7 +548,7 @@ function ConversationConfirmSheet({ busy, firstName, onCancel, onConfirm, type }
   </Modal>;
 }
 
-function ChatModal({ conversation, onClose, onRefresh, presence, session }: { conversation: Conversation | null; onClose: () => void; onRefresh: () => void; presence?: { active_now?: boolean; at_seen?: boolean; activeStatus?: User['activeStatus'] }; session: Session }) {
+function ChatModal({ conversation, onClose, onDirectAccessOpened, onRefresh, presence, session }: { conversation: Conversation | null; onClose: () => void; onDirectAccessOpened: (window: DirectAccessWindow) => void; onRefresh: () => void; presence?: { active_now?: boolean; at_seen?: boolean; activeStatus?: User['activeStatus'] }; session: Session }) {
   const insets = useSafeAreaInsets();
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState('');
@@ -573,6 +575,7 @@ function ChatModal({ conversation, onClose, onRefresh, presence, session }: { co
   const [reportOpen, setReportOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<'delete' | 'block' | null>(null);
   const [directOffer, setDirectOffer] = useState<DirectAccessOffer | null>(null);
+  const [directOfferAvailable, setDirectOfferAvailable] = useState(false);
   const [directOfferOpen, setDirectOfferOpen] = useState(false);
   const [directOfferBusy, setDirectOfferBusy] = useState(false);
   const [livePresence, setLivePresence] = useState(presence);
@@ -595,6 +598,14 @@ function ChatModal({ conversation, onClose, onRefresh, presence, session }: { co
     return () => { active = false; };
   }, [otherId, session.accessToken]);
   useEffect(() => { if (!conversation) { setAttachmentOpen(false); setVideoRecorderOpen(false); setGiftOpen(false); setTimerOpen(false); setDirectOfferOpen(false); setReplyTo(null); setDisappearAfterSeconds(null); } }, [conversation]);
+  useEffect(() => {
+    if (!conversation || conversation.directAccessWindow || !otherId) { setDirectOfferAvailable(false); return; }
+    let current = true;
+    Promise.all([api.getDirectAccessOffer(otherId, session.accessToken), api.getPaidCallOffer(otherId, session.accessToken).catch(() => null)])
+      .then(([offer, call]) => { if (current) { setDirectOffer({ ...offer, ...(call ? { callEnabled: Boolean(call.enabled), callPriceStars: call.priceStars, callDurationMinutes: call.durationMinutes, priorityPriceStars: call.priorityPriceStars } : {}) }); setDirectOfferAvailable(Boolean(offer.enabled)); } })
+      .catch(() => { if (current) setDirectOfferAvailable(false); });
+    return () => { current = false; };
+  }, [conversation, otherId, session.accessToken]);
   useEffect(() => {
     if (!conversation) return;
     const cached = conversationMessageCache.get(threadKey);
@@ -709,6 +720,7 @@ function ChatModal({ conversation, onClose, onRefresh, presence, session }: { co
     try {
       const result = await api.sendMessage(otherId, body, clientMessageId, windowId, session.accessToken, { replyToId: replyTo?.id || null, disappearAfterSeconds });
       upsertMessage(result.message);
+      if (result.directAccessWindow) onDirectAccessOpened(result.directAccessWindow);
       setReplyTo(null);
       onRefresh();
     } catch (error) {
@@ -724,6 +736,7 @@ function ChatModal({ conversation, onClose, onRefresh, presence, session }: { co
     try {
       const result = await api.sendVoiceMessage(otherId, { uri, name: uploadName(uri, 'voice', 'm4a'), type: audioMime(uri) }, { clientMessageId: newClientMessageId(), directAccessWindowId: windowId, waveform, disappearAfterSeconds }, session.accessToken);
       upsertMessage(result.message);
+      if (result.directAccessWindow) onDirectAccessOpened(result.directAccessWindow);
       onRefresh();
     } finally {
       setSending(false);
@@ -736,6 +749,7 @@ function ChatModal({ conversation, onClose, onRefresh, presence, session }: { co
       setSending(true);
       const sent = await api.sendVideoNote(otherId, { uri: asset.uri, name: asset.fileName || uploadName(asset.uri, 'video-note', mimeType.includes('quicktime') ? 'mov' : mimeType.includes('webm') ? 'webm' : 'mp4'), type: mimeType }, { clientMessageId: newClientMessageId(), directAccessWindowId: windowId, disappearAfterSeconds }, session.accessToken);
       upsertMessage(sent.message);
+      if (sent.directAccessWindow) onDirectAccessOpened(sent.directAccessWindow);
       setVideoRecorderOpen(false);
       onRefresh();
     } catch (error) {
@@ -763,9 +777,10 @@ function ChatModal({ conversation, onClose, onRefresh, presence, session }: { co
     setAttachmentOpen(false);
     setDirectOfferBusy(true);
     try {
-      const offer = await api.getDirectAccessOffer(otherId, session.accessToken);
+      const [offer, call] = await Promise.all([api.getDirectAccessOffer(otherId, session.accessToken), api.getPaidCallOffer(otherId, session.accessToken).catch(() => null)]);
+      setDirectOfferAvailable(Boolean(offer.enabled));
       if (!offer.enabled) return Alert.alert('Direct Access unavailable', `${userName(conversation?.participant)} is not offering priority messages right now.`);
-      setDirectOffer(offer);
+      setDirectOffer({ ...offer, ...(call ? { callEnabled: Boolean(call.enabled), callPriceStars: call.priceStars, callDurationMinutes: call.durationMinutes, priorityPriceStars: call.priorityPriceStars } : {}) });
       setDirectOfferOpen(true);
     } catch (error) { Alert.alert('Direct Access unavailable', error instanceof Error ? error.message : 'Please retry.'); }
     finally { setDirectOfferBusy(false); }
@@ -774,10 +789,11 @@ function ChatModal({ conversation, onClose, onRefresh, presence, session }: { co
     if (directOfferBusy) return;
     setDirectOfferBusy(true);
     try {
-      await api.openDirectAccessWindow(otherId, `mobile-da:${newClientMessageId()}`, source, session.accessToken);
+      const opened = await api.openDirectAccessWindow(otherId, `mobile-da:${newClientMessageId()}`, source, session.accessToken);
+      setDirectOfferAvailable(false);
       setDirectOfferOpen(false);
       onRefresh();
-      Alert.alert('Direct Access opened', 'Your priority window is ready in the Direct inbox.');
+      onDirectAccessOpened(opened.window);
     } catch (error) { Alert.alert('Could not open Direct Access', error instanceof Error ? error.message : 'Please retry.'); }
     finally { setDirectOfferBusy(false); }
   };
@@ -989,17 +1005,23 @@ function ChatModal({ conversation, onClose, onRefresh, presence, session }: { co
     </Pressable></>;
   };
   const isRequest = selectedStatus === 'REQUEST' || conversation?.requestReceived;
+  const activeDirectWindow = conversation?.directAccessWindow;
+  const directHoursLeft = activeDirectWindow?.expiresAt ? Math.max(0, Math.ceil((new Date(activeDirectWindow.expiresAt).getTime() - Date.now()) / 3600000)) : 0;
+  const directViewerIsFan = Boolean(activeDirectWindow && String(activeDirectWindow.fanId) === myId);
+  const directMessagesLeft = activeDirectWindow ? Number(activeDirectWindow.messagesRemaining ?? Math.max(0, Number(activeDirectWindow.fanMessageLimit || 3) - Number(activeDirectWindow.fanMessagesUsed || 0))) : 0;
+  const directEnded = Boolean(activeDirectWindow && (directHoursLeft <= 0 || ['CLOSED', 'EXPIRED'].includes(String(activeDirectWindow.status)) || activeDirectWindow.settlementStatus === 'REFUNDED'));
   return <Modal animationType="slide" visible={Boolean(conversation)} onRequestClose={onClose}>
     <View style={[styles.safe, { paddingTop: Math.max(insets.top, 10), paddingBottom: Math.max(insets.bottom, 10) }]}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.chatScreen}>
       <View style={styles.chatHeader}><Pressable accessibilityLabel="Back to inbox" hitSlop={8} onPress={onClose}><Ionicons color={colors.text} name="chevron-back" size={22} /></Pressable><Avatar size={40} user={conversation?.participant} /><View style={styles.chatTitleWrap}><View style={styles.chatNameLine}><Text numberOfLines={1} style={styles.chatTitle}>{userName(conversation?.participant)}</Text>{conversation?.participant?.isVerified || conversation?.participant?.verified ? <Ionicons color={colors.blue} name="checkmark-circle" size={14} /> : null}</View><Text numberOfLines={1} style={styles.chatSub}>{conversation?.participant?.lastSeenAt ? `Last seen ${relativeTime(conversation.participant.lastSeenAt)}` : conversation?.directAccessWindow ? `Direct Access · ${daLabel(conversation.directAccessWindow)}` : isRequest ? 'Message request' : 'no reply history yet'}</Text></View><Pressable accessibilityLabel="Call" onPress={() => Alert.alert('Call', 'Native calling requires the paid-call flow and an installed development build.')} style={styles.headerIcon}><Ionicons color={colors.blue} name="call-outline" size={18} /></Pressable><Pressable accessibilityLabel="Conversation options" onPress={() => setOptionsOpen(true)} style={styles.headerIcon}><Ionicons color={colors.muted} name="ellipsis-horizontal" size={20} /></Pressable></View>
       <FlatList ref={listRef} contentContainerStyle={styles.chatList} data={messages} keyExtractor={(item) => item.id} ListHeaderComponent={<View style={styles.chatIntro}><View style={styles.aiNotice}><Ionicons color={colors.blue} name="eye-outline" size={12} /><Text style={styles.aiNoticeText}>Use AI to expand judgment, not replace it.</Text></View><Text style={styles.aiQuote}>“AI builder explaining useful tools, responsible workflows, and the future without the hype.”</Text><Text style={styles.noReply}>{loading ? 'Syncing messages…' : 'no reply history yet.'}</Text><Text style={styles.privateNotice}>Text messages are private between you and this creator.</Text><View style={styles.dayChip}><Text style={styles.dayChipText}>Today</Text></View></View>} ListEmptyComponent={<View />} onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })} renderItem={renderMessage} />
-      {isRequest ? <View style={styles.requestPanel}><Text style={styles.requestTitle}>Accept this message request?</Text><Text style={styles.requestCopy}>They won’t know you’ve seen it until you accept.</Text><View style={styles.requestActions}><Pressable onPress={declineRequest} style={styles.requestDecline}><Text style={styles.requestDeclineText}>Delete</Text></Pressable><Pressable onPress={acceptRequest} style={styles.requestAccept}><Text style={styles.requestAcceptText}>Accept</Text></Pressable></View></View> : <View style={styles.composerWrap}>{replyTo ? <View style={styles.replyPreview}><Ionicons color={colors.blue} name="return-up-back" size={17} /><View style={styles.replyPreviewCopy}><Text style={styles.replyPreviewTitle}>Replying to {replyTo.senderId === myId ? 'yourself' : userName(conversation?.participant)}</Text><Text numberOfLines={1} style={styles.replyPreviewBody}>{preview(replyTo)}</Text></View><Pressable onPress={() => setReplyTo(null)}><Ionicons color={colors.faint} name="close" size={19} /></Pressable></View> : null}<View style={styles.inputBar}><Pressable accessibilityLabel="Open attachment options" disabled={sending} onPress={() => setAttachmentOpen(true)} style={styles.composerOutsideAction}><Ionicons color={disappearAfterSeconds !== null ? colors.blue : colors.muted} name="attach-outline" size={23} /></Pressable><View style={styles.composerPill}><TextInput multiline onChangeText={setText} placeholder="Message" placeholderTextColor={colors.faint} style={styles.messageInput} value={text} /></View>{text.trim() ? <Pressable accessibilityLabel="Send message" disabled={sending} onPress={send} style={styles.sendButton}>{sending ? <ActivityIndicator color={colors.bg} size="small" /> : <Ionicons color={colors.bg} name="send" size={17} />}</Pressable> : <VoiceComposer disabled={sending} onSend={sendVoice} />}</View>{conversation?.directAccessWindow ? <Text style={styles.priorityFooter}><Text style={styles.priorityStrong}>Priority message</Text> · Direct Access — guaranteed answer ›</Text> : null}</View>}
+      {activeDirectWindow ? <View style={styles.directThreadState}><Ionicons color={directEnded ? colors.faint : colors.blue} name={directEnded ? 'lock-closed-outline' : 'flash-outline'} size={14} /><Text style={styles.directThreadStateText}>{directEnded ? `Direct Access ended${activeDirectWindow.settlementStatus === 'REFUNDED' ? ' · coins refunded' : ''}` : `Direct Access · ${directHoursLeft}h left${directViewerIsFan ? ` · ${directMessagesLeft}/${activeDirectWindow.fanMessageLimit || 3} messages left` : ''}`}</Text></View> : null}
+      {isRequest ? <View style={styles.requestPanel}><Text style={styles.requestTitle}>Accept this message request?</Text><Text style={styles.requestCopy}>They won’t know you’ve seen it until you accept.</Text><View style={styles.requestActions}><Pressable onPress={declineRequest} style={styles.requestDecline}><Text style={styles.requestDeclineText}>Delete</Text></Pressable><Pressable onPress={acceptRequest} style={styles.requestAccept}><Text style={styles.requestAcceptText}>Accept</Text></Pressable></View></View> : <View style={styles.composerWrap}>{replyTo ? <View style={styles.replyPreview}><Ionicons color={colors.blue} name="return-up-back" size={17} /><View style={styles.replyPreviewCopy}><Text style={styles.replyPreviewTitle}>Replying to {replyTo.senderId === myId ? 'yourself' : userName(conversation?.participant)}</Text><Text numberOfLines={1} style={styles.replyPreviewBody}>{preview(replyTo)}</Text></View><Pressable onPress={() => setReplyTo(null)}><Ionicons color={colors.faint} name="close" size={19} /></Pressable></View> : null}<View style={styles.inputBar}><Pressable accessibilityLabel="Open attachment options" disabled={sending} onPress={() => setAttachmentOpen(true)} style={styles.composerOutsideAction}><Ionicons color={disappearAfterSeconds !== null ? colors.blue : colors.muted} name="attach-outline" size={23} /></Pressable><View style={styles.composerPill}><TextInput multiline onChangeText={setText} placeholder="Message" placeholderTextColor={colors.faint} style={styles.messageInput} value={text} /></View>{text.trim() ? <Pressable accessibilityLabel="Send message" disabled={sending} onPress={send} style={styles.sendButton}>{sending ? <ActivityIndicator color={colors.bg} size="small" /> : <Ionicons color={colors.bg} name="send" size={17} />}</Pressable> : <VoiceComposer disabled={sending} onSend={sendVoice} />}</View>{directOfferAvailable && !conversation?.directAccessWindow ? <Pressable accessibilityLabel="Open Direct Access priority message" disabled={directOfferBusy} onPress={() => void openDirectAccess()}><Text style={styles.priorityFooter}><Text style={styles.priorityStrong}>Priority message</Text> · Direct Access — guaranteed answer ›</Text></Pressable> : null}</View>}
       {blockedByMe || blockedMe ? <View style={styles.blockedConversationPanel}><Text style={styles.blockedConversationText}>{blockedByMe ? 'You blocked this account. Unblock them to send messages.' : 'Messaging is unavailable for this conversation.'}</Text>{blockedByMe ? <Pressable disabled={actionBusy} onPress={() => runConversationOption('block')} style={styles.unblockButton}><Text style={styles.unblockButtonText}>Unblock</Text></Pressable> : null}</View> : null}
       <GiftSheet busy={sending} gifts={gifts} onClose={() => setGiftOpen(false)} onSend={sendGift} visible={giftOpen} />
-      <AttachmentSheet visible={attachmentOpen} onClose={() => setAttachmentOpen(false)} onDisappear={() => { setAttachmentOpen(false); setTimerOpen(true); }} onGift={() => { setAttachmentOpen(false); void openGifts(); }} onVideo={() => { setAttachmentOpen(false); setVideoRecorderOpen(true); }} onPriority={() => void openDirectAccess()} priorityAvailable={!conversation?.directAccessWindow} />
+      <AttachmentSheet visible={attachmentOpen} onClose={() => setAttachmentOpen(false)} onDisappear={() => { setAttachmentOpen(false); setTimerOpen(true); }} onGift={() => { setAttachmentOpen(false); void openGifts(); }} onVideo={() => { setAttachmentOpen(false); setVideoRecorderOpen(true); }} onPriority={() => void openDirectAccess()} priorityAvailable={directOfferAvailable && !conversation?.directAccessWindow} />
       <VideoCircleRecorder busy={sending} onClose={() => setVideoRecorderOpen(false)} onSend={sendVideoNote} visible={videoRecorderOpen} />
       <TimerSheet onClose={() => setTimerOpen(false)} onSelect={setDisappearAfterSeconds} selected={disappearAfterSeconds} visible={timerOpen} />
-      <DirectAccessSheet busy={directOfferBusy} offer={directOffer} onClose={() => setDirectOfferOpen(false)} onConfirm={confirmDirectAccess} person={conversation?.participant} visible={directOfferOpen} />
+      <DirectAccessOfferScreen busy={directOfferBusy} offer={directOffer} onClose={() => setDirectOfferOpen(false)} onRequestCall={async (topic, priority) => { if (directOfferBusy) return; setDirectOfferBusy(true); try { await api.requestPaidCall(otherId, 'AUDIO', `mobile-call:${newClientMessageId()}`, topic, priority, session.accessToken); setDirectOfferOpen(false); Alert.alert('Call requested', `${userName(conversation?.participant)} can now confirm a time within 24 hours.`); } catch (error) { Alert.alert('Could not request call', error instanceof Error ? error.message : 'Please retry.'); } finally { setDirectOfferBusy(false); } }} onUnlock={confirmDirectAccess} person={conversation?.participant} visible={directOfferOpen} />
       {livePresence?.active_now || participantAtSeen || participantStatus ? <View pointerEvents="none" style={styles.chatPresenceLine}>{livePresence?.active_now ? <View style={styles.chatActiveNow}><View style={styles.chatActiveDot} /><Text style={styles.chatActiveText}>Active now</Text></View> : null}{participantAtSeen || participantStatus ? <View style={styles.chatStatusPill}>{participantStatusIcon ? <Text style={styles.chatStatusIcon}>{participantStatusIcon}</Text> : null}<Text numberOfLines={1} style={styles.chatStatusText}>{participantAtSeen && !participantStatus ? 'At seen' : participantStatus}</Text></View> : null}</View> : null}
       {selectedMessageIds.size ? <View style={[styles.selectionToolbar, { paddingBottom: Math.max(insets.bottom, 10) }]}><Pressable accessibilityLabel="Cancel selection" onPress={() => setSelectedMessageIds(new Set())} style={styles.selectionToolbarButton}><Ionicons color={colors.text} name="close" size={22} /></Pressable><Text style={styles.selectionToolbarCount}>{selectedMessageIds.size} selected</Text><Pressable accessibilityLabel="Forward selected messages" onPress={() => setForwardMessages(messages.filter((message) => selectedMessageIds.has(message.id)))} style={styles.selectionToolbarButton}><Ionicons color={colors.blue} name="arrow-redo-outline" size={21} /></Pressable><Pressable accessibilityLabel="Delete selected messages" onPress={deleteSelectedMessages} style={styles.selectionToolbarButton}><Ionicons color="#F17878" name="trash-outline" size={20} /></Pressable></View> : null}
       <MessageActionSheet item={actionMessage?.item || null} mine={Boolean(actionMessage?.mine)} onAction={runMessageAction} onClose={() => setActionMessage(null)} selectedReaction={actionMessage?.item.viewerReaction || actionMessage?.item.reactions?.find((reaction) => String(reaction.userId) === myId)?.emoji} />
@@ -1338,8 +1360,8 @@ export function MessagesScreen({ onNavigate, session, initialTab = 'all' }: { on
     <NewMessageChoiceSheet visible={newFlowOpen} onClose={() => setNewFlowOpen(false)} onChat={() => { setNewFlowOpen(false); setNewOpenState(true); }} onGroup={() => { setNewFlowOpen(false); setNewGroupOpen(true); }} />
     <NewGroupSheet visible={newGroupOpen} session={session} onClose={() => setNewGroupOpen(false)} onCreated={(created) => { setGroups((current) => [created, ...current.filter((item) => item.id !== created.id)]); setSelectedGroup(created); load(); }} />
     <FilterSheet creator={creatorMode} onClose={() => setFilterOpen(false)} onSelect={(next) => { setFilter(next); setTab('all'); }} selected={filter} visible={filterOpen} />
-    <DirectAccessSetup initial={directSettings} onClose={() => setDirectSetupOpen(false)} onSaved={setDirectSettings} visible={directSetupOpen} />
-    <ChatModal conversation={selected} onClose={() => setSelected(null)} onRefresh={load} presence={selected ? presence[selected.id] : undefined} session={session} />
+    <DirectAccessSettingsScreen creatorId={String(session.user.id || session.user._id || '')} initial={directSettings} onClose={() => setDirectSetupOpen(false)} onSaved={(settings) => { setDirectSettings(settings); void load(); }} visible={directSetupOpen} />
+    <ChatModal conversation={selected} onClose={() => setSelected(null)} onDirectAccessOpened={(window) => { if (selected) setSelected({ ...selected, status: 'ACTIVE', directAccessWindow: window }); }} onRefresh={load} presence={selected ? presence[selected.id] : undefined} session={session} />
     <GroupChatModal group={selectedGroup} onClose={() => setSelectedGroup(null)} onRefresh={load} session={session} />
     <BottomNav active="messages" avatar={session.user.avatar} name={session.user.name || session.user.username} onSelect={onNavigate} />
   </View></SafeAreaView>;
@@ -1535,6 +1557,8 @@ const styles = StyleSheet.create({
   sendButtonIdle: { opacity: 1, backgroundColor: '#426084' },
   priorityFooter: { color: colors.faint, fontSize: 8.5, textAlign: 'center', paddingBottom: 5 },
   priorityStrong: { color: colors.blue, fontWeight: '900' },
+  directThreadState: { minHeight: 34, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: 'rgba(156,203,255,.04)', paddingHorizontal: 12 },
+  directThreadStateText: { color: colors.muted, fontSize: 10, fontWeight: '800' },
   sendButtonSmall: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.blue },
   recordingTray: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 22, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface, paddingHorizontal: 10 },
   recordingDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#FF6B6B' },
