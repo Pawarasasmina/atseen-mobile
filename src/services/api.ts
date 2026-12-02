@@ -1,24 +1,36 @@
-import type { ChapterBlock, Conversation, DirectAccessWindow, DiscoverData, DreamData, Engagement, ExperiencePublication, Message, ProfileViewers, PublicationMedia, SawYouToday, Seen, SeenBlock, SeenChapter, SeenMedia, Session, SharedContentResult, ShareRecipient, StoryGroup, UnifiedProfile, User, WallComment, WallPost, WallStoriesData } from '../types';
+import type { ChapterBlock, Conversation, DirectAccessWindow, DiscoverData, DreamData, Engagement, ExperiencePublication, Message, MessageGroup, ProfileViewers, PublicationMedia, SawYouToday, Seen, SeenBlock, SeenChapter, SeenMedia, Session, SharedContentResult, ShareRecipient, StoryGroup, UnifiedProfile, User, WallComment, WallPost, WallStoriesData } from '../types';
 
 export const API_BASE_URL = (process.env.EXPO_PUBLIC_API_BASE_URL || 'http://10.0.2.2:3104/api').replace(/\/$/, '');
 export const WEB_BASE_URL = (process.env.EXPO_PUBLIC_WEB_BASE_URL || 'http://localhost:5173').replace(/\/$/, '');
+const API_REQUEST_ORIGIN = (process.env.EXPO_PUBLIC_API_REQUEST_ORIGIN || 'http://localhost:5173').replace(/\/$/, '');
 export const API_ORIGIN = API_BASE_URL.replace(/\/api$/, '');
 
 export const resolveMediaUrl = (value = '') => !value || /^https?:\/\//i.test(value) ? value : `${API_ORIGIN}${value.startsWith('/') ? '' : '/'}${value}`;
 
-import type { Dream, PageInfo, ProfileGift, ProfilePhoto } from '../types';
+import type { ChatGift, Dream, PageInfo, ProfileGift, ProfilePhoto } from '../types';
 
 let accessTokenProvider: (() => string) | null = null;
+let refreshTokenProvider: (() => string) | null = null;
 let sessionUpdater: ((session: Session | null) => void | Promise<void>) | null = null;
 let unauthorizedHandler: (() => void) | null = null;
-let refreshPromise: Promise<string> | null = null;
+let refreshPromise: Promise<{ accessToken: string; refreshToken: string }> | null = null;
+
+class ApiRequestError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiRequestError';
+    this.status = status;
+  }
+}
 
 export const setAccessTokenProvider = (provider: (() => string) | null) => { accessTokenProvider = provider; };
+export const setRefreshTokenProvider = (provider: (() => string) | null) => { refreshTokenProvider = provider; };
 export const setSessionUpdater = (handler: ((session: Session | null) => void | Promise<void>) | null) => { sessionUpdater = handler; };
 export const setUnauthorizedHandler = (handler: (() => void) | null) => { unauthorizedHandler = handler; };
 
 function headersFor(options: RequestInit, accessToken = '') {
-  const headers: Record<string, string> = { Accept: 'application/json', ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) };
+  const headers: Record<string, string> = { Accept: 'application/json', Origin: API_REQUEST_ORIGIN, 'X-Requested-With': 'XMLHttpRequest', 'X-OnlyMe-Client': 'mobile', ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) };
   if (!(options.body instanceof FormData)) headers['Content-Type'] = 'application/json';
   return { ...headers, ...(options.headers as Record<string, string> | undefined) };
 }
@@ -36,13 +48,14 @@ function apiErrorMessage(body: unknown, status: number) {
 
 async function refreshAccessToken() {
   if (!refreshPromise) {
-    refreshPromise = fetch(`${API_BASE_URL}/auth/refresh`, { method: 'POST', headers: { Accept: 'application/json' } })
+    const refreshToken = refreshTokenProvider?.() || '';
+    refreshPromise = fetch(`${API_BASE_URL}/auth/refresh`, { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json', Origin: API_REQUEST_ORIGIN, 'X-Requested-With': 'XMLHttpRequest', 'X-OnlyMe-Client': 'mobile' }, body: JSON.stringify({ refreshToken }) })
       .then(async (response) => {
         const body = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(apiErrorMessage(body, response.status));
+        if (!response.ok) throw new ApiRequestError(apiErrorMessage(body, response.status), response.status);
         const accessToken = body?.data?.accessToken;
         if (!accessToken) throw new Error('Session refresh failed.');
-        return accessToken as string;
+        return { accessToken: accessToken as string, refreshToken: String(body?.data?.refreshToken || refreshToken) };
       })
       .finally(() => { refreshPromise = null; });
   }
@@ -54,7 +67,10 @@ function uploadResponse(url: string, options: RequestInit, accessToken: string, 
     const xhr = new XMLHttpRequest();
     xhr.open(options.method || 'POST', url);
     xhr.timeout = 120000;
-    Object.entries(headersFor(options, accessToken)).forEach(([key, value]) => xhr.setRequestHeader(key, value));
+    Object.entries(headersFor(options, accessToken)).forEach(([key, value]) => {
+      // Native XHR owns multipart boundaries and does not need a browser Origin.
+      if (key.toLowerCase() !== 'origin') xhr.setRequestHeader(key, value);
+    });
     xhr.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.min(99, Math.round(event.loaded / event.total * 100))); };
     xhr.onload = () => resolve(new Response(xhr.responseText, { status: xhr.status }));
     xhr.onerror = () => reject(new Error('Upload connection failed.'));
@@ -67,7 +83,9 @@ async function request<T>(path: string, options: RequestInit = {}, explicitAcces
   const accessToken = explicitAccessToken || accessTokenProvider?.() || '';
   let response: Response;
   try {
-    response = onUploadProgress ? await uploadResponse(`${API_BASE_URL}${path}`, options, accessToken, onUploadProgress) : await fetch(`${API_BASE_URL}${path}`, { ...options, headers: headersFor(options, accessToken) });
+    response = options.body instanceof FormData
+      ? await uploadResponse(`${API_BASE_URL}${path}`, options, accessToken, onUploadProgress || (() => undefined))
+      : await fetch(`${API_BASE_URL}${path}`, { ...options, headers: headersFor(options, accessToken) });
   } catch {
     throw new Error(`Network request failed. Check that the backend is reachable at ${API_BASE_URL}.`);
   }
@@ -75,16 +93,20 @@ async function request<T>(path: string, options: RequestInit = {}, explicitAcces
   if (!response.ok) {
     if (response.status === 401 && accessToken && retry) {
       try {
-        const refreshedToken = await refreshAccessToken();
-        const me = await request<{ user: Session['user'] }>('/auth/me', {}, refreshedToken, false);
-        const session = { accessToken: refreshedToken, user: me.user };
+        const refreshed = await refreshAccessToken();
+        const me = await request<{ user: Session['user'] }>('/auth/me', {}, refreshed.accessToken, false);
+        const session = { accessToken: refreshed.accessToken, refreshToken: refreshed.refreshToken, user: me.user };
         await sessionUpdater?.(session);
-        return request<T>(path, options, refreshedToken, false, onUploadProgress);
-      } catch {
-        unauthorizedHandler?.();
+        return request<T>(path, options, refreshed.accessToken, false, onUploadProgress);
+      } catch (refreshError) {
+        // A timeout, offline transition, or temporary backend failure does not
+        // invalidate the saved session. Log out only when the server explicitly
+        // rejects the refresh credentials.
+        if (refreshError instanceof ApiRequestError && [401, 403].includes(refreshError.status)) unauthorizedHandler?.();
+        throw refreshError;
       }
     }
-    throw new Error(apiErrorMessage(body, response.status));
+    throw new ApiRequestError(apiErrorMessage(body, response.status), response.status);
   }
   onUploadProgress?.(100);
   return body.data as T;
@@ -118,6 +140,16 @@ export type ExperienceDraftPayload = {
 
 export type ChapterPayload = { blocks: SeenBlock[]; isPreview: boolean; releaseMode: 'IMMEDIATE'; statusVersion: number; title: string };
 export type PickedUpload = { uri: string; name?: string; type?: string };
+
+export type PaidCall = {
+  id: string; type: 'AUDIO' | 'VIDEO'; status: string; direction: 'INCOMING' | 'OUTGOING';
+  caller: { id: string; displayName?: string; username?: string; avatarUrl?: string | null };
+  recipient: { id: string; displayName?: string; username?: string; avatarUrl?: string | null };
+  paid: boolean; topic?: string; priority?: boolean; priceStars?: number; durationLimitSeconds?: number;
+  settlementStatus?: string; scheduledFor?: string | null; rescheduleRequestedAt?: string | null;
+  rescheduleRequestedBy?: string | null; endedAt?: string | null; createdAt?: string;
+  connectedAt?: string | null; durationSeconds?: number; endReason?: string;
+};
 
 function uploadForm(file: PickedUpload, fields: Record<string, string | number | boolean | undefined | null>, fieldName = 'file') {
   const body = new FormData();
@@ -177,6 +209,13 @@ export const api = {
   removeDream: (id: string, version?: number) => request<unknown>(`/dreams/mine/${id}`, { method: 'DELETE', body: JSON.stringify({ version }) }),
   getWorldManagement: (id: string) => request<{ publication: ExperiencePublication; management: { seatStatus: { capacity: number | null; occupiedSeats: number; unlimited: boolean }; subscription: { priceStars: number | null } } }>(`/publications/mine/${id}/world-management`),
   updateDirectAccess: (payload: { enabled: boolean; priceStars: number; callEnabled: boolean; callPriceStars: number; callDurationMinutes: number; callAutoDeclineAway: boolean }) => request<unknown>('/messages/direct-access/settings', { method: 'PUT', body: JSON.stringify(payload) }),
+  getWallet: () => request<{ wallet: { balance?: number; starsPerUsd?: number } }>('/wallet'),
+  requestPaidCall: (creatorId: string, type: 'AUDIO' | 'VIDEO', idempotencyKey: string, topic: string, priority: boolean, accessToken?: string) => request<{ call?: Partial<PaidCall> & { id: string } }>(`/calls/requests/${encodeURIComponent(creatorId)}`, { method: 'POST', body: JSON.stringify({ type, idempotencyKey, topic: topic.trim(), priority }) }, accessToken || ''),
+  getPaidCallOffer: (creatorId: string, accessToken?: string) => request<{ enabled?: boolean; priceStars?: number; priorityPriceStars?: number; durationMinutes?: number; walletBalance?: number }>(`/calls/offers/${encodeURIComponent(creatorId)}`, {}, accessToken || ''),
+  getCallConfiguration: () => request<{ iceServers?: RTCIceServer[] }>('/calls/configuration'),
+  getCallHistory: () => request<{ calls?: PaidCall[] }>('/calls/history'),
+  schedulePaidCall: (callId: string, scheduledFor: string) => request<{ call: PaidCall }>(`/calls/requests/${encodeURIComponent(callId)}/schedule`, { method: 'PATCH', body: JSON.stringify({ scheduledFor }) }),
+  requestCallReschedule: (callId: string) => request<{ call: PaidCall }>(`/calls/requests/${encodeURIComponent(callId)}/reschedule`, { method: 'POST' }),
   login: (email: string, password: string) => request<Session>('/auth/login', { method: 'POST', body: JSON.stringify({ email: email.trim().toLowerCase(), password }) }, '', false),
   me: (accessToken?: string) => request<{ user: Session['user'] }>('/auth/me', {}, accessToken || ''),
   listSeens: (accessToken?: string) => request<{ items: Seen[] }>('/publications/seen?page=1&limit=20&tab=seen', {}, accessToken || ''),
@@ -230,21 +269,60 @@ export const api = {
   transcribeVoiceNote: (file: PickedUpload, accessToken?: string) => request<{ confidence?: number; emptySpeech?: boolean; language?: string; provider?: string; transcript?: string }>('/voice/transcribe', { method: 'POST', body: uploadForm(file, {}, 'audio') }, accessToken || ''),
 
   listConversations: (accessToken?: string) => request<{ conversations: Conversation[] }>('/messages/conversations', {}, accessToken || ''),
+  listMessagePresence: (ids: string[], accessToken?: string) => request<{ items: { userId: string; active_now?: boolean; at_seen?: boolean; activeStatus?: User['activeStatus'] }[] }>(`/presence?ids=${encodeURIComponent(ids.join(','))}`, {}, accessToken || ''),
   searchMessagePeople: (query: string, accessToken?: string) => request<{ people: User[] }>(`/messages/people?q=${encodeURIComponent(query.trim())}`, {}, accessToken || ''),
+  listMessageGroups: (accessToken?: string) => request<{ groups: MessageGroup[] }>('/messages/groups', {}, accessToken || ''),
+  createMessageGroup: (name: string, memberIds: string[], accessToken?: string) => request<{ group: MessageGroup }>('/messages/groups', { method: 'POST', body: JSON.stringify({ name, memberIds }) }, accessToken || ''),
+  updateMessageGroupAvatar: (groupId: string, file: PickedUpload, accessToken?: string) => request<{ group?: MessageGroup }>(`/messages/groups/${groupId}/avatar`, { method: 'POST', body: uploadForm(file, {}, 'avatar') }, accessToken || ''),
+  listGroupMessages: (groupId: string, accessToken?: string) => request<{ group: MessageGroup; messages: Message[] }>(`/messages/groups/${groupId}?limit=50`, {}, accessToken || ''),
+  sendGroupMessage: (groupId: string, body: string, clientMessageId: string, replyToId?: string | null, accessToken?: string) => request<{ message: Message }>(`/messages/groups/${groupId}`, { method: 'POST', body: JSON.stringify({ body, clientMessageId, replyToId }) }, accessToken || ''),
+  sendGroupImage: (groupId: string, file: PickedUpload, clientMessageId: string, accessToken?: string) => request<{ message: Message }>(`/messages/groups/${groupId}/image`, { method: 'POST', body: uploadForm(file, { clientMessageId }, 'image') }, accessToken || ''),
+  sendGroupVoice: (groupId: string, file: PickedUpload, clientMessageId: string, waveform: number[], accessToken?: string) => request<{ message: Message }>(`/messages/groups/${groupId}/voice`, { method: 'POST', body: uploadForm(file, { clientMessageId, waveform: JSON.stringify(waveform) }, 'voice') }, accessToken || ''),
+  sendGroupVideo: (groupId: string, file: PickedUpload, clientMessageId: string, accessToken?: string) => request<{ message: Message }>(`/messages/groups/${groupId}/video-note`, { method: 'POST', body: uploadForm(file, { clientMessageId }, 'video') }, accessToken || ''),
+  updateMessageGroup: (groupId: string, payload: { name?: string; description?: string }, accessToken?: string) => request<{ group: MessageGroup }>(`/messages/groups/${groupId}`, { method: 'PATCH', body: JSON.stringify(payload) }, accessToken || ''),
+  archiveMessageGroup: (groupId: string, archived: boolean, accessToken?: string) => request<Record<string, unknown>>(`/messages/groups/${groupId}/archive`, { method: 'PUT', body: JSON.stringify({ archived }) }, accessToken || ''),
+  muteMessageGroup: (groupId: string, muted: boolean, accessToken?: string) => request<Record<string, unknown>>(`/messages/groups/${groupId}/mute`, { method: 'PUT', body: JSON.stringify({ muted }) }, accessToken || ''),
+  addMessageGroupMember: (groupId: string, userId: string, accessToken?: string) => request<{ group?: MessageGroup }>(`/messages/groups/${groupId}/members`, { method: 'POST', body: JSON.stringify({ userId }) }, accessToken || ''),
+  removeMessageGroupMember: (groupId: string, userId: string, accessToken?: string) => request<{ group?: MessageGroup }>(`/messages/groups/${groupId}/members/${userId}`, { method: 'DELETE' }, accessToken || ''),
+  setMessageGroupAdmin: (groupId: string, userId: string, admin: boolean, accessToken?: string) => request<{ group?: MessageGroup }>(`/messages/groups/${groupId}/admins/${userId}`, { method: 'PUT', body: JSON.stringify({ admin }) }, accessToken || ''),
+  pinMessageGroup: (groupId: string, pinned: boolean, accessToken?: string) => request<Record<string, unknown>>(`/messages/groups/${groupId}/profile-pin`, { method: 'PUT', body: JSON.stringify({ pinned }) }, accessToken || ''),
+  removeMessageGroupAvatar: (groupId: string, accessToken?: string) => request<{ group?: MessageGroup }>(`/messages/groups/${groupId}/avatar`, { method: 'DELETE' }, accessToken || ''),
+  deleteMessageGroup: (groupId: string, accessToken?: string) => request<Record<string, unknown>>(`/messages/groups/${groupId}`, { method: 'DELETE' }, accessToken || ''),
+  leaveMessageGroup: (groupId: string, accessToken?: string) => request<Record<string, unknown>>(`/messages/groups/${groupId}/leave`, { method: 'POST', body: JSON.stringify({}) }, accessToken || ''),
+  reactToGroupMessage: (messageId: string, emoji: string, accessToken?: string) => request<{ reactions?: Message['reactions'] }>(`/messages/groups/messages/${messageId}/reaction`, { method: 'PUT', body: JSON.stringify({ emoji }) }, accessToken || ''),
+  deleteGroupMessage: (messageId: string, scope: 'me' | 'everyone', accessToken?: string) => request<Record<string, unknown>>(`/messages/groups/messages/${messageId}?scope=${scope}`, { method: 'DELETE' }, accessToken || ''),
   listMessages: (userId: string, options: { cursor?: string | null; directAccessWindowId?: string | null } = {}, accessToken?: string) => {
     const params = new URLSearchParams({ limit: '50' });
     if (options.cursor) params.set('cursor', options.cursor);
     if (options.directAccessWindowId) params.set('directAccessWindowId', options.directAccessWindowId);
-    return request<{ participant: User; messages: Message[]; pageInfo?: { hasMore?: boolean; nextCursor?: string | null }; conversationStatus?: string; requestReceived?: boolean; requestRequired?: boolean; directAccessWindow?: DirectAccessWindow | null; threadType?: string }>(`/messages/conversations/${userId}?${params.toString()}`, {}, accessToken || '');
+    return request<{ participant: User; messages: Message[]; pageInfo?: { hasMore?: boolean; nextCursor?: string | null }; conversationStatus?: string; requestReceived?: boolean; requestRequired?: boolean; directAccessWindow?: DirectAccessWindow | null; threadType?: string; blockStatus?: { blockedByMe?: boolean; blockedMe?: boolean } }>(`/messages/conversations/${userId}?${params.toString()}`, {}, accessToken || '');
   },
-  sendMessage: (userId: string, body: string, clientMessageId: string, directAccessWindowId?: string | null, accessToken?: string) => request<{ message: Message; conversationStatus?: string; directAccessWindow?: DirectAccessWindow | null }>(`/messages/conversations/${userId}`, { method: 'POST', body: JSON.stringify({ body, clientMessageId, directAccessWindowId }) }, accessToken || ''),
-  sendVoiceMessage: (userId: string, file: PickedUpload, fields: { clientMessageId: string; directAccessWindowId?: string | null; waveform?: number[] }, accessToken?: string) => request<{ message: Message; conversationStatus?: string; directAccessWindow?: DirectAccessWindow | null }>(`/messages/conversations/${userId}/voice`, { method: 'POST', body: uploadForm(file, { clientMessageId: fields.clientMessageId, directAccessWindowId: fields.directAccessWindowId || undefined, waveform: JSON.stringify(fields.waveform || []) }, 'voice') }, accessToken || ''),
-  sendVideoNote: (userId: string, file: PickedUpload, fields: { clientMessageId: string; directAccessWindowId?: string | null }, accessToken?: string) => request<{ message: Message; conversationStatus?: string; directAccessWindow?: DirectAccessWindow | null }>(`/messages/conversations/${userId}/video-note`, { method: 'POST', body: uploadForm(file, { clientMessageId: fields.clientMessageId, directAccessWindowId: fields.directAccessWindowId || undefined }, 'video') }, accessToken || ''),
+  sendMessage: (userId: string, body: string, clientMessageId: string, directAccessWindowId?: string | null, accessToken?: string, options: { replyToId?: string | null; disappearAfterSeconds?: number | null } = {}) => request<{ message: Message; conversationStatus?: string; directAccessWindow?: DirectAccessWindow | null }>(`/messages/conversations/${userId}`, { method: 'POST', body: JSON.stringify({ body, clientMessageId, directAccessWindowId, ...options }) }, accessToken || ''),
+  sendVoiceMessage: (userId: string, file: PickedUpload, fields: { clientMessageId: string; directAccessWindowId?: string | null; waveform?: number[]; disappearAfterSeconds?: number | null }, accessToken?: string) => request<{ message: Message; conversationStatus?: string; directAccessWindow?: DirectAccessWindow | null }>(`/messages/conversations/${userId}/voice`, { method: 'POST', body: uploadForm(file, { clientMessageId: fields.clientMessageId, directAccessWindowId: fields.directAccessWindowId || undefined, waveform: JSON.stringify(fields.waveform || []), disappearAfterSeconds: fields.disappearAfterSeconds ?? undefined }, 'voice') }, accessToken || ''),
+  sendVideoNote: (userId: string, file: PickedUpload, fields: { clientMessageId: string; directAccessWindowId?: string | null; disappearAfterSeconds?: number | null }, accessToken?: string) => request<{ message: Message; conversationStatus?: string; directAccessWindow?: DirectAccessWindow | null }>(`/messages/conversations/${userId}/video-note`, { method: 'POST', body: uploadForm(file, { clientMessageId: fields.clientMessageId, directAccessWindowId: fields.directAccessWindowId || undefined, disappearAfterSeconds: fields.disappearAfterSeconds ?? undefined }, 'video') }, accessToken || ''),
+  sendImageMessage: (userId: string, file: PickedUpload, fields: { clientMessageId: string; directAccessWindowId?: string | null; disappearAfterSeconds?: number | null }, accessToken?: string) => request<{ message: Message; conversationStatus?: string; directAccessWindow?: DirectAccessWindow | null }>(`/messages/conversations/${userId}/image`, { method: 'POST', body: uploadForm(file, { clientMessageId: fields.clientMessageId, directAccessWindowId: fields.directAccessWindowId || undefined, disappearAfterSeconds: fields.disappearAfterSeconds ?? undefined }, 'image') }, accessToken || ''),
+  listChatGifts: (recipientId: string, accessToken?: string) => request<{ gifts: ChatGift[]; mostGifted?: ChatGift[] }>(`/messages/gifts?recipientId=${encodeURIComponent(recipientId)}`, {}, accessToken || ''),
+  sendChatGift: (userId: string, giftId: string, idempotencyKey: string, message = '', disappearAfterSeconds: number | null = null, accessToken?: string, visibility: 'EVERYONE' | 'RECIPIENT_ONLY' = 'EVERYONE') => request<{ message: Message; gift?: ChatGift; wallet?: { balance?: number } }>(`/messages/conversations/${userId}/gifts`, { method: 'POST', body: JSON.stringify({ giftId, idempotencyKey, message, disappearAfterSeconds, sourceType: 'DIRECT', visibility }) }, accessToken || ''),
   archiveConversation: (userId: string, archived = true, accessToken?: string) => request<{ archived?: boolean }>(`/messages/conversations/${userId}/archive`, { method: 'PUT', body: JSON.stringify({ archived }) }, accessToken || ''),
+  muteConversation: (userId: string, muted = true, accessToken?: string) => request<{ muted?: boolean }>(`/messages/conversations/${userId}/mute`, { method: 'PUT', body: JSON.stringify({ muted }) }, accessToken || ''),
+  updateConversationState: (userId: string, state: { pinned?: boolean; manualUnread?: boolean }, accessToken?: string) => request<{ pinned?: boolean; manualUnread?: boolean }>(`/messages/conversations/${userId}/state`, { method: 'PUT', body: JSON.stringify(state) }, accessToken || ''),
+  updateMessageGroupState: (groupId: string, state: { pinned?: boolean; manualUnread?: boolean }, accessToken?: string) => request<{ pinned?: boolean; manualUnread?: boolean }>(`/messages/groups/${groupId}/state`, { method: 'PUT', body: JSON.stringify(state) }, accessToken || ''),
+  deleteConversation: (userId: string, accessToken?: string) => request<Record<string, unknown>>(`/messages/conversations/${userId}`, { method: 'DELETE' }, accessToken || ''),
+  reportConversation: (userId: string, reason = 'OTHER', accessToken?: string) => request<Record<string, unknown>>(`/messages/conversations/${userId}/report`, { method: 'POST', body: JSON.stringify({ reason }) }, accessToken || ''),
+  reportMessage: (messageId: string, reason = 'OTHER', details = '', accessToken?: string) => request<Record<string, unknown>>(`/messages/${messageId}/report`, { method: 'POST', body: JSON.stringify({ reason, details }) }, accessToken || ''),
+  blockMessageUser: (userId: string, accessToken?: string) => request<Record<string, unknown>>(`/messages/blocks/${userId}`, { method: 'PUT', body: JSON.stringify({}) }, accessToken || ''),
+  unblockMessageUser: (userId: string, accessToken?: string) => request<Record<string, unknown>>(`/messages/blocks/${userId}`, { method: 'DELETE' }, accessToken || ''),
+  reactToMessage: (messageId: string, emoji: string, accessToken?: string) => request<{ message?: Message }>(`/messages/${messageId}/reaction`, { method: 'PUT', body: JSON.stringify({ emoji }) }, accessToken || ''),
+  removeMessageReaction: (messageId: string, accessToken?: string) => request<{ message?: Message }>(`/messages/${messageId}/reaction`, { method: 'DELETE' }, accessToken || ''),
+  deleteMessage: (messageId: string, scope: 'me' | 'everyone' = 'me', accessToken?: string) => request<{ message?: Message }>(`/messages/${messageId}?scope=${scope}`, { method: 'DELETE' }, accessToken || ''),
+  forwardMessage: (messageId: string, targets: { id: string; type: 'direct' | 'group' }[], accessToken?: string) => request<Record<string, unknown>>(`/messages/${messageId}/forward`, { method: 'POST', body: JSON.stringify({ targets }) }, accessToken || ''),
+  openDisappearingMessage: (messageId: string, accessToken?: string) => request<{ message: Message }>(`/messages/${messageId}/open`, { method: 'PUT', body: JSON.stringify({}) }, accessToken || ''),
+  consumeDisappearingMessage: (messageId: string, accessToken?: string) => request<{ message: Message }>(`/messages/${messageId}/consume`, { method: 'PUT', body: JSON.stringify({}) }, accessToken || ''),
   acceptRequest: (userId: string, accessToken?: string) => request<{ status?: string }>(`/messages/requests/${userId}/accept`, { method: 'POST', body: JSON.stringify({}) }, accessToken || ''),
   declineRequest: (userId: string, accessToken?: string) => request<{ status?: string }>(`/messages/requests/${userId}`, { method: 'DELETE' }, accessToken || ''),
   listDirectAccessWindows: (accessToken?: string) => request<{ windows: DirectAccessWindow[] }>('/messages/direct-access/windows?limit=100', {}, accessToken || ''),
-  getDirectAccessOffer: (creatorId: string, accessToken?: string) => request<{ enabled?: boolean; priceStars?: number; callEnabled?: boolean; callPriceStars?: number; callDurationMinutes?: number; callAutoDeclineAway?: boolean; durationHours?: number; fanMessageLimit?: number; typicalReplyHours?: number | null }>(`/messages/direct-access/offers/${creatorId}`, {}, accessToken || ''),
+  getDirectAccessOffer: (creatorId: string, accessToken?: string) => request<{ enabled?: boolean; configuredEnabled?: boolean; priceStars?: number; walletBalance?: number; callEnabled?: boolean; configuredCallEnabled?: boolean; callsAvailable?: boolean; callsUnavailableReason?: string; callPriceStars?: number; callDurationMinutes?: number; priorityPriceStars?: number; callAutoDeclineAway?: boolean; durationHours?: number; fanMessageLimit?: number; typicalReplyHours?: number | null; premiumAllowance?: { available?: boolean }; monetizationEligibility?: { allowed?: boolean; message?: string } }>(`/messages/direct-access/offers/${creatorId}`, {}, accessToken || ''),
+  openDirectAccessWindow: (creatorId: string, idempotencyKey: string, source: 'PAID' | 'PREMIUM_INCLUDED' = 'PAID', accessToken?: string) => request<{ window: DirectAccessWindow }>(`/messages/direct-access/windows/${creatorId}`, { method: 'POST', body: JSON.stringify({ idempotencyKey, source }) }, accessToken || ''),
 
   getUnifiedMe: (accessToken?: string) => request<UnifiedProfile>('/profiles/me', {}, accessToken || ''),
   getOwnViewers: (accessToken?: string) => request<ProfileViewers>('/profiles/me/viewers?limit=30', {}, accessToken || ''),

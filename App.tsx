@@ -11,8 +11,9 @@ import { MessagesScreen } from './src/screens/MessagesScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { CreateExperienceScreen } from './src/screens/CreateExperienceScreen';
 import { authStorage } from './src/services/authStorage';
-import { api, WEB_BASE_URL, setAccessTokenProvider, setSessionUpdater, setUnauthorizedHandler } from './src/services/api';
+import { api, WEB_BASE_URL, setAccessTokenProvider, setRefreshTokenProvider, setSessionUpdater, setUnauthorizedHandler } from './src/services/api';
 import type { CreateTarget, MainTab, Session } from './src/types';
+import { CallLifecycle } from './src/components/CallLifecycle';
 
 const createRoutes: Record<Exclude<CreateTarget, 'note'>, string> = {
   seen: '/create/seen',
@@ -34,6 +35,7 @@ export default function App() {
 
   useEffect(() => {
     setAccessTokenProvider(() => session?.accessToken || '');
+    setRefreshTokenProvider(() => session?.refreshToken || '');
     setSessionUpdater(async (nextSession) => {
       setSession(nextSession);
       if (nextSession) await authStorage.write(nextSession);
@@ -44,10 +46,11 @@ export default function App() {
     });
     return () => {
       setAccessTokenProvider(null);
+      setRefreshTokenProvider(null);
       setSessionUpdater(null);
       setUnauthorizedHandler(null);
     };
-  }, [session?.accessToken]);
+  }, [session?.accessToken, session?.refreshToken]);
 
   useEffect(() => {
     if (!session?.accessToken) return;
@@ -86,14 +89,14 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar style="light" />
       <NavigationBar style="dark" />
-      {session ? (
+      {session?.accessToken ? <CallLifecycle session={session}>{(
         createIntent === 'experience' ? <CreateExperienceScreen session={session} onClose={() => setCreateIntent(null)} onPublished={() => setActiveTab('profile')} />
           : activeTab === 'discover' ? <DiscoverScreen session={session} onNavigate={setActiveTab} />
           : activeTab === 'wall' ? <WallScreen createIntent={createIntent} onCreateIntentHandled={() => setCreateIntent(null)} session={session} onNavigate={setActiveTab} />
             : activeTab === 'messages' ? <MessagesScreen initialTab={messagesTab} session={session} onNavigate={(tab) => { setMessagesTab('all'); setActiveTab(tab); }} />
               : activeTab === 'profile' ? <ProfileScreen onLogout={async () => { await authStorage.clear(); setSession(null); }} session={session} onNavigate={setActiveTab} onCreate={navigateToCreate} onDirectAccess={() => { setMessagesTab('direct'); setActiveTab('messages'); }} />
                 : <SeenScreen session={session} onCreate={navigateToCreate} onNavigate={setActiveTab} onLogout={async () => { await authStorage.clear(); setSession(null); }} />
-      ) : <LoginScreen onAuthenticated={setSession} />}
+      )}</CallLifecycle> : <LoginScreen onAuthenticated={setSession} />}
     </SafeAreaProvider>
   );
 }

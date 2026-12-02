@@ -15,6 +15,10 @@
   verified?: boolean;
   lastSeenAt?: string | null;
   activeStatus?: ActiveStatus | null;
+  atSeenActive?: boolean;
+  statusLine?: string;
+  personalLine?: string;
+  read_receipts?: boolean;
 };
 
 export type ActiveStatus = {
@@ -26,7 +30,7 @@ export type ActiveStatus = {
   expiresAt?: string | null;
 };
 
-export type Session = { accessToken: string; user: User };
+export type Session = { accessToken: string; refreshToken?: string; user: User };
 
 export type SeenComment = { id: string; text: string; createdAt?: string; author?: User; parentCommentId?: string | null; reactionCount?: number; reactionBreakdown?: Record<string, number>; topReactions?: string[]; viewerReaction?: string | null; viewerSaved?: boolean; replies?: SeenComment[] };
 export type Engagement = { reactionCount?: number; reactionBreakdown?: Record<string, number>; topReactions?: string[]; commentCount?: number; shareCount?: number; saveCount?: number; viewCount?: number; viewerReaction?: string | null; viewerShared?: boolean; viewerSaved?: boolean; comments?: SeenComment[] };
@@ -113,6 +117,7 @@ export type Message = {
   id: string;
   clientMessageId?: string | null;
   senderId?: string;
+  sender?: User | null;
   recipientId?: string;
   body?: string;
   mediaType?: string;
@@ -122,12 +127,26 @@ export type Message = {
   image?: { url?: string; width?: number; height?: number } | null;
   audio?: { url?: string; duration?: number; waveform?: number[] } | null;
   video?: { url?: string; duration?: number; width?: number; height?: number } | null;
-  gift?: { name?: string; stars?: number; imageUrl?: string } | null;
+  gift?: { giftId?: string; id?: string; name?: string; caption?: string; stars?: number; imageUrl?: string; displayScale?: number; imagePositionX?: number; imagePositionY?: number; idleMotion?: string; motionDelay?: number; showShine?: boolean; showHalo?: boolean; effectFamily?: string; celebrationTier?: string; objectEffect?: string; animationConfigured?: boolean } | null;
   sharedContent?: { contentType?: string; title?: string; previewText?: string; imageUrl?: string; author?: User | null } | null;
   readAt?: string | null;
+  delivered?: boolean;
+  reactions?: { emoji?: string; userId?: string; count?: number }[];
+  viewerReaction?: string | null;
+  deletedForEveryone?: boolean;
+  replyTo?: { id?: string; senderId?: string; body?: string } | null;
+  forwarded?: boolean;
+  disappearAfterSeconds?: number | null;
+  openedAt?: string | null;
+  expiresAt?: string | null;
+  deletedAt?: string | null;
+  storyReply?: { storyId?: string; imageUrl?: string; caption?: string; reaction?: string } | null;
   createdAt?: string;
   locked?: boolean;
 };
+
+export type ChatGift = { id: string; name: string; caption?: string; description?: string; imageUrl?: string; stars: number; receivedCount?: number; displayScale?: number; imagePositionX?: number; imagePositionY?: number; idleMotion?: string; motionDelay?: number; showShine?: boolean; showHalo?: boolean; effectFamily?: string; celebrationTier?: string; objectEffect?: string; animationConfigured?: boolean; category?: { id?: string; name?: string; sortOrder?: number } };
+export type MessageGroup = { id: string; name: string; description?: string; avatarUrl?: string; members?: User[]; admins?: string[]; createdBy?: string; unreadCount?: number; archived?: boolean; muted?: boolean; pinned?: boolean; manualUnread?: boolean; lastMessage?: Message; permissions?: { editGroupInfo?: string; addMembers?: string } };
 
 export type Conversation = {
   id: string;
@@ -137,8 +156,17 @@ export type Conversation = {
   status?: 'ACTIVE' | 'REQUEST' | 'DECLINED' | string;
   archived?: boolean;
   muted?: boolean;
+  pinned?: boolean;
+  manualUnread?: boolean;
   requestReceived?: boolean;
   directAccessWindow?: DirectAccessWindow | null;
+  isUnanswered?: boolean;
+  hasStoryReply?: boolean;
+  isWorldMember?: boolean;
+  unlockedExperience?: boolean;
+  isDreamKeeper?: boolean;
+  type?: 'direct' | 'group';
+  group?: MessageGroup;
 };
 
 export type DirectAccessWindow = {
@@ -159,6 +187,9 @@ export type DirectAccessWindow = {
   openedAt?: string;
   expiresAt?: string;
   answeredAt?: string | null;
+  firstCreatorReplyAt?: string | null;
+  creatorQuestionMessageId?: string | null;
+  latestMessage?: Message | null;
   refundedAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
