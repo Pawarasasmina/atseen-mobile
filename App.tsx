@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { monitorScreen } from './src/services/monitoring';
 import { ActivityIndicator, Alert, Linking, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationBar } from 'expo-navigation-bar';
@@ -28,14 +29,15 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<MainTab>('seen');
   const [createIntent, setCreateIntent] = useState<CreateTarget | null>(null);
   const [messagesTab, setMessagesTab] = useState<'all' | 'direct'>('all');
+  useEffect(() => monitorScreen(restoring ? 'restore' : !session ? 'login' : createIntent === 'experience' ? 'create' : activeTab), [restoring, Boolean(session), createIntent, activeTab]);
 
   useEffect(() => {
     authStorage.read().then(setSession).finally(() => setRestoring(false));
   }, []);
 
   useEffect(() => {
-    setAccessTokenProvider(() => session?.accessToken || '');
     setRefreshTokenProvider(() => session?.refreshToken || '');
+    setAccessTokenProvider(() => session?.accessToken || '', String(session?.user.id || session?.user._id || ''));
     setSessionUpdater(async (nextSession) => {
       setSession(nextSession);
       if (nextSession) await authStorage.write(nextSession);
@@ -50,16 +52,16 @@ export default function App() {
       setSessionUpdater(null);
       setUnauthorizedHandler(null);
     };
-  }, [session?.accessToken, session?.refreshToken]);
+  }, [session?.accessToken, session?.refreshToken, session?.user.id, session?.user._id]);
 
   useEffect(() => {
-    if (!session?.accessToken) return;
+    if (!session?.user) return;
     api.me(session.accessToken).then(({ user }) => {
       const refreshed = { ...session, user };
       setSession(refreshed);
       authStorage.write(refreshed);
     }).catch(() => undefined);
-  }, [session?.accessToken]);
+  }, [session?.accessToken, session?.user.id, session?.user._id]);
 
   const navigateToCreate = async (target: CreateTarget) => {
     if (target === 'experience') {
@@ -71,8 +73,17 @@ export default function App() {
       setActiveTab('wall');
       return;
     }
-    const url = `${WEB_BASE_URL}${createRoutes[target]}`;
     try {
+      let path = createRoutes[target];
+      if (target === 'world') {
+        const result = await api.listOwnPublications('WORLD,PREMIUM_WORLD', '', 1);
+        const existing = result.items.find((item) => ['PUBLISHED', 'CHANGES_REQUESTED', 'PENDING_REVIEW', 'REJECTED'].includes(item.status || '')) || result.items.find((item) => item.status === 'DRAFT');
+        if (existing) {
+          const id = encodeURIComponent(String(existing.id || existing._id));
+          path = existing.status === 'DRAFT' ? `/studio/worlds/${id}/edit` : `/world/${id}`;
+        }
+      }
+      const url = `${WEB_BASE_URL}${path}`;
       const supported = await Linking.canOpenURL(url);
       if (!supported) throw new Error('This device cannot open the creator flow.');
       await Linking.openURL(url);

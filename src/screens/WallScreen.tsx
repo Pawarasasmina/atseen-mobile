@@ -1,255 +1,256 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { WallPostCard } from '../components/wall/WallPostCard';
+import { wallStyles as styles, wallContextLabels as contextLabels, compose } from '../components/wall/WallPresentation';
+import { DiscoverStories } from '../components/DiscoverStories';
+import { PublicProfileScreen } from './PublicProfileScreen';
+import { WallToast } from '../components/WallToast';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as ImagePicker from 'expo-image-picker';
+import { SeenVoiceComment } from '../components/SeenVoiceComment';
+import { SeenAudio, SeenMedia } from '../components/SeenMedia';
+import { initialWallFilters, mergeWallPosts, normalizeWallPost, updateWallPost, wallNeeds, wallQuery, wallTopics, wallTopicOptions } from '../utils/wall';
+import type { WallFilters } from '../utils/wall';
+import { WallEngagement, WallComments } from '../components/WallEngagement';
+import { WallNoteScreen } from './WallNoteScreen';
+import { WallSearchPage } from '../components/WallSearchPage';
+import { WallLocationSheet } from '../components/WallLocationSheet';
+import { WallNeedsPage } from '../components/WallNeedsPage';
+import type { WallNeedActivity } from '../utils/wall';
 import { Avatar } from '../components/Avatar';
 import { BottomNav } from '../components/BottomNav';
 import { ScreenState, SkeletonRows } from '../components/ScreenState';
 import { api, resolveMediaUrl, WEB_BASE_URL } from '../services/api';
 import { colors } from '../theme';
 import { compact, firstName, relativeTime, userAvatar, userName } from '../utils/format';
-import type { CreateTarget, Engagement, MainTab, SawYouToday, Session, StoryGroup, WallComment, WallPost } from '../types';
+import type { CreateTarget, DiscoverPerson, MainTab, SawYouToday, Session, StoryGroup, WallComment, WallPost } from '../types';
 
-const filters = [
-  { key: 'all', label: 'All', contexts: [] },
-  { key: 'right_now', label: 'Right now', contexts: ['RIGHT_NOW'] },
-  { key: 'places', label: 'Places', contexts: ['PLACE', 'RESTAURANT', 'COFFEE', 'TRAVEL'] },
-  { key: 'events', label: 'Events', contexts: ['LIFESTYLE', 'BUSINESS'] },
-  { key: 'things_to_do', label: 'Things to do', contexts: ['NEED_HELP', 'FITNESS', 'WELLNESS', 'BEAUTY', 'BOOK', 'MOVIE'] },
-] as const;
 
-const contextLabels: Record<string, string> = { RIGHT_NOW: 'Right now', COFFEE: 'Coffee', NEED_HELP: 'Need help', PLACE: 'Places', RESTAURANT: 'Food', BOOK: 'Book', MOVIE: 'Movie', TRAVEL: 'Travel', BUSINESS: 'Business', FITNESS: 'Fitness', WELLNESS: 'Wellness', LIFESTYLE: 'Lifestyle', BEAUTY: 'Beauty' };
-const contextOptions = ['RIGHT_NOW', 'PLACE', 'RESTAURANT', 'TRAVEL', 'FITNESS', 'LIFESTYLE'] as const;
-const reactionIcons: Record<string, string> = { like: 'thumbs-up', love: 'heart', care: 'sparkles', fire: 'flame' };
 
-function StoryPresenceRow({ onOpenStory, onStatus, session, stories }: { onOpenStory: (group: StoryGroup) => void; onStatus: () => void; session: Session; stories: StoryGroup[] }) {
-  const viewer = stories[0]?.user?.id === session.user.id ? stories[0] : { user: session.user, activeStatus: session.user.activeStatus };
+function StoryPresenceRow({ onOpenStory, onStatus, onSeen, session, stories }: { onOpenStory: (group: StoryGroup) => void; onStatus: () => void; onSeen: () => void; session: Session; stories: StoryGroup[] }) {
+  const viewer = stories.find(group => String(group.user?.id || group.user?._id) === String(session.user.id || session.user._id)) || { user: session.user, activeStatus: session.user.activeStatus };
   const rows = [viewer, ...stories.filter((item) => String(item.user?.id || item.user?._id) !== String(session.user.id || session.user._id))];
   return <ScrollView contentContainerStyle={styles.storyRow} horizontal showsHorizontalScrollIndicator={false}>
-    <Pressable accessibilityLabel="@seen" accessibilityRole="button" style={styles.storyItem}><View style={styles.seenBubble}><Ionicons color={colors.blue} name="eye" size={25} /></View><Text numberOfLines={1} style={styles.storyName}>seen ✓</Text></Pressable>
+    <Pressable onPress={onSeen} accessibilityLabel="@seen" accessibilityRole="button" style={styles.storyItem}><View style={styles.seenBubble}><Ionicons color={colors.blue} name="eye" size={25} /></View><Text numberOfLines={1} style={styles.storyName}>seen ✓</Text></Pressable>
     {rows.map((group, index) => {
       const active = Boolean(group.activeStatus?.label || group.hasUnseenStories);
       const name = index === 0 ? 'Your story' : firstName(userName(group.user));
-      return <Pressable accessibilityLabel={name} accessibilityRole="button" key={`${group.user?.id || group.user?._id || index}`} onPress={index === 0 ? onStatus : () => onOpenStory(group)} style={styles.storyItem}>
-        <View style={[styles.storyAvatar, active && styles.storyAvatarActive]}><Avatar size={52} user={group.user} /></View>
+      return <Pressable accessibilityLabel={name} accessibilityRole="button" key={`${group.user?.id || group.user?._id || index}`} onPress={() => index === 0 && !group.stories?.length ? onStatus() : onOpenStory(group)} style={styles.storyItem}>
+        <View style={[styles.storyAvatar, active && styles.storyAvatarActive]}><Avatar size={52} user={group.user} />{index === 0 ? <View style={styles.storyBadge}><Ionicons name="add" size={12} color={colors.blue} /></View> : group.activeStatus?.emoji ? <View style={styles.storyBadge}><Text style={{ fontSize: 11 }}>{group.activeStatus.emoji}</Text></View> : null}</View>
         <Text numberOfLines={1} style={styles.storyName}>{name}</Text>
-        {group.activeStatus?.label ? <Text numberOfLines={1} style={[styles.storyStatus, group.activeStatus.color ? { color: group.activeStatus.color } : null]}>{group.activeStatus.label}</Text> : <Text numberOfLines={1} style={styles.storyStatus}>{group.storyCount ? `${group.storyCount} live` : 'At seen'}</Text>}
+        {group.activeStatus?.label ? <Text numberOfLines={1} style={[styles.storyStatus, group.activeStatus.color ? { color: group.activeStatus.color } : null]}>{group.activeStatus.label}</Text> : <Text numberOfLines={1} style={styles.storyStatus}>{' '}</Text>}
       </Pressable>;
     })}
   </ScrollView>;
 }
 
-function StoryModal({ group, onClose, session }: { group: StoryGroup | null; onClose: () => void; session: Session }) {
-  const story = group?.stories?.[0];
-  const url = resolveMediaUrl(story?.mediaUrl || story?.thumbnailUrl || userAvatar(group?.user) || '');
-  useEffect(() => {
-    if (story?.id) api.markStoryViewed(story.id, session.accessToken).catch(() => undefined);
-  }, [session.accessToken, story?.id]);
-  return <Modal animationType="fade" visible={Boolean(group)} onRequestClose={onClose}><SafeAreaView style={styles.storyViewer}><Pressable accessibilityLabel="Close story" onPress={onClose} style={styles.storyClose}><Ionicons color={colors.text} name="close" size={24} /></Pressable><View style={styles.storyViewerHeader}><Avatar size={34} user={group?.user} /><View><Text style={styles.storyViewerName}>{userName(group?.user)}</Text>{group?.activeStatus?.label ? <Text style={styles.storyViewerStatus}>{group.activeStatus.label}</Text> : null}</View></View>{url ? <Image resizeMode="contain" source={{ uri: url }} style={styles.storyImage} /> : <ScreenState icon="eye-outline" title="No story media" message="This person has a status but no active story media." />}{story?.caption ? <Text style={styles.storyCaption}>{story.caption}</Text> : null}</SafeAreaView></Modal>;
+function StoryModal({ group, groups, onClose, session, updatePost }: { group: StoryGroup | null; groups: StoryGroup[]; onClose: () => void; session: Session; updatePost: (post: WallPost) => void }) {
+  const [profile, setProfile] = useState<DiscoverPerson | null>(null);
+  useEffect(() => setProfile(null), [group]);
+  const people = useMemo<DiscoverPerson[]>(() => {
+    if (!group) return [];
+    const ordered = [group, ...groups.filter(item => String(item.user.id || item.user._id) !== String(group.user.id || group.user._id) && Boolean(item.stories?.length))];
+    return ordered.map(item => ({ ...item.user, userId: String(item.user.id || item.user._id || ''), activeStatus: item.activeStatus, stories: item.stories?.map(story => ({ ...story, mediaType: story.mediaType || story.type || 'image' })) }));
+  }, [group, groups]);
+  if (!group) return null;
+  if (profile) return <Modal visible animationType="slide" onRequestClose={() => setProfile(null)}><SafeAreaProvider><PublicProfileScreen person={profile} session={session} onClose={() => setProfile(null)} /></SafeAreaProvider></Modal>;
+  return <DiscoverStories people={people} initialPersonIndex={0} session={session} onClose={onClose} onProfile={setProfile} onViewed={() => {}} onPostUpdate={updatePost} />;
 }
 
-function ComposerModal({ onClose, onCreated, session, visible }: { onClose: () => void; onCreated: (post: WallPost) => void; session: Session; visible: boolean }) {
+function ComposerModal({ onClose, onCreated, session, visible, initialType, initialLocation, initialText }: { onClose: () => void; onCreated: (post: WallPost) => void; session: Session; visible: boolean; initialType: string; initialLocation: string; initialText: string }) {
   const [text, setText] = useState('');
-  const [context, setContext] = useState<typeof contextOptions[number]>('RIGHT_NOW');
+  useEffect(() => { if (visible && initialText) setText(initialText); }, [visible, initialText]);
+  const [context, setContext] = useState<string>('Need Help');
+  useEffect(() => { if (visible) { setContext(initialType); setLocation(initialLocation); } }, [visible, initialType, initialLocation]);
+  const [topic, setTopic] = useState('');
+  const [rightNow, setRightNow] = useState(false);
+  const [price, setPrice] = useState('');
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [voice, setVoice] = useState<{ uri: string; waveform: number[] } | null>(null);
+  useEffect(() => { if (!visible) setVoiceOpen(false); }, [visible]);
+  const [images, setImages] = useState<ImagePicker.ImagePickerAsset[]>([]);
+  const publishKey = useRef(`wall-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  const lock = useRef(false);
   const [location, setLocation] = useState('');
   const [busy, setBusy] = useState(false);
+  const [setting, setSetting] = useState<'topic' | 'place' | null>(null);
+  useEffect(() => { if (!visible) setSetting(null); }, [visible]);
   const submit = async () => {
-    if (!text.trim() || busy) return;
+    if ((!text.trim() && !voice) || voiceOpen || lock.current) return;
+    lock.current = true;
     setBusy(true);
     try {
-      const { post } = await api.createWallPost({ text: text.trim(), context, location: location.trim() }, session.accessToken);
+      const body = new FormData();
+      Object.entries({ text: text.trim(), postType: context, context: '', topic, rightNow: String(rightNow || context === 'Right Now'), location: location.trim(), entityRefs: '[]', ...((context === 'Buy & Sell' || context === 'Offering') && price ? { price } : {}) }).forEach(([key, value]) => body.append(key, value));
+      images.forEach(image => body.append('media', { uri: image.uri, type: image.mimeType || 'image/jpeg', name: image.fileName || 'wall-photo.jpg' } as unknown as Blob));
+      if (voice) { body.append('voice', { uri: voice.uri, name: 'wall-voice.m4a', type: 'audio/mp4' } as unknown as Blob); body.append('waveform', JSON.stringify(voice.waveform)); }
+      const { post } = await api.publishWallNote(body, publishKey.current, session.accessToken);
       onCreated(post);
       setText('');
       setLocation('');
-      onClose();
+      setImages([]); setVoice(null); setVoiceOpen(false); setPrice(''); setTopic(''); setRightNow(false);
+      publishKey.current = `wall-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     } catch (error) {
       Alert.alert('Could not publish', error instanceof Error ? error.message : 'Please try again.');
     } finally {
       setBusy(false);
+      lock.current = false;
     }
   };
-  return <Modal animationType="slide" presentationStyle="overFullScreen" transparent visible={visible} onRequestClose={onClose}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalBackdrop}><View style={styles.sheet}><View style={styles.sheetHandle} /><View style={styles.sheetHeader}><Text style={styles.sheetTitle}>Share what you have seen</Text><Pressable accessibilityLabel="Close composer" onPress={onClose}><Ionicons color={colors.muted} name="close" size={24} /></Pressable></View><View style={styles.composerIdentity}><Avatar size={36} user={session.user} /><Text style={styles.composerName}>{userName(session.user)}</Text></View><TextInput autoFocus multiline onChangeText={setText} placeholder="Share what you've seen..." placeholderTextColor={colors.faint} style={styles.composerInput} value={text} /><ScrollView contentContainerStyle={styles.contextRow} horizontal showsHorizontalScrollIndicator={false}>{contextOptions.map((item) => <Pressable key={item} onPress={() => setContext(item)} style={[styles.contextPick, context === item && styles.contextPickActive]}><Text style={[styles.contextPickText, context === item && styles.contextPickTextActive]}>{contextLabels[item]}</Text></Pressable>)}</ScrollView><TextInput onChangeText={setLocation} placeholder="Location optional" placeholderTextColor={colors.faint} style={styles.locationInput} value={location} /><Pressable accessibilityRole="button" disabled={busy || !text.trim()} onPress={submit} style={[styles.publishButton, (!text.trim() || busy) && styles.disabled]}>{busy ? <ActivityIndicator color={colors.bg} /> : <Text style={styles.publishText}>Publish</Text>}</Pressable></View></KeyboardAvoidingView></Modal>;
-}
-
-export function CommentsModal({ onClose, post, session, updatePost }: { onClose: () => void; post: WallPost | null; session: Session; updatePost: (post: WallPost) => void }) {
-  const postingLocked = useRef(false);
-  const [loadError, setLoadError] = useState('');
-  const [comments, setComments] = useState<WallComment[]>([]);
-  const [text, setText] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [posting, setPosting] = useState(false);
-  const id = post?.originalPostId || post?.id || '';
-  const load = useCallback(async () => {
-    if (!post) return;
-    setLoading(true);
-    setLoadError('');
-    try { setComments(post.author ? (await api.getFeedPost(id)).post.comments || [] : (await api.getWallComments(id, post.shareId, session.accessToken)).comments || []); } catch (e) { setLoadError(e instanceof Error ? e.message : 'Comments could not load.'); } finally { setLoading(false); }
-  }, [id, post, session.accessToken]);
-  useEffect(() => { load(); }, [load]);
-  const send = async () => {
-    if (!post || !text.trim() || postingLocked.current) return;
-    postingLocked.current = true;
-    setPosting(true);
+  const pickImages = async () => {
     try {
-      if (post.author) updatePost((await api.commentOnFeedPost(id, text.trim())).post);
-      else {
-        const { engagement } = await api.commentOnWall(id, text.trim(), post.shareId, session.accessToken);
-        updatePost({ ...post, ...engagement });
-      }
-      setText('');
-      await load();
-    } catch (error) {
-      Alert.alert('Comment failed', error instanceof Error ? error.message : 'Please retry.');
-    } finally {
-      postingLocked.current = false;
-      setPosting(false);
-    }
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: 4, quality: .85 });
+      if (!result.canceled) setImages(result.assets.slice(0, 4));
+    } catch (error) { Alert.alert('Could not select photos', error instanceof Error ? error.message : 'Please try again.'); }
   };
-  return <Modal animationType="slide" presentationStyle="overFullScreen" transparent visible={Boolean(post)} onRequestClose={onClose}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalBackdrop}><View style={styles.sheet}><View style={styles.sheetHandle} /><View style={styles.sheetHeader}><Text style={styles.sheetTitle}>Comments</Text><Pressable accessibilityLabel="Close comments" onPress={onClose}><Ionicons color={colors.muted} name="close" size={24} /></Pressable></View>{post?.text ? <ScrollView style={{ maxHeight: 120 }}><Text style={styles.postText}>{post.text}</Text></ScrollView> : null}{loadError ? <Pressable onPress={load}><Text style={{ color: colors.danger, fontSize: 12, paddingVertical: 10 }}>{loadError} · Retry</Text></Pressable> : null}{loading ? <ActivityIndicator color={colors.blue} /> : <FlatList data={comments} keyExtractor={(item) => item.id} ListEmptyComponent={loadError ? null : <Text style={styles.emptySmall}>No comments yet.</Text>} renderItem={({ item }) => <View style={styles.commentRow}><Avatar size={28} user={item.author} /><View style={styles.commentBubble}><Text style={styles.commentName}>{userName(item.author)}</Text><Text style={styles.commentText}>{item.text}</Text></View></View>} style={styles.commentsList} />}<View style={styles.commentInputRow}><TextInput onChangeText={setText} placeholder="Add a comment" placeholderTextColor={colors.faint} style={styles.commentInput} value={text} /><Pressable accessibilityLabel="Send comment" disabled={posting || !text.trim()} onPress={send} style={styles.sendCircle}>{posting ? <ActivityIndicator color={colors.bg} size="small" /> : <Ionicons color={colors.bg} name="send" size={16} />}</Pressable></View></View></KeyboardAvoidingView></Modal>;
-}
-
-function WallPostCard({ onComment, post, session, updatePost }: { onComment: (post: WallPost) => void; post: WallPost; session: Session; updatePost: (post: WallPost) => void }) {
-  const [busy, setBusy] = useState('');
-  const id = post.originalPostId || post.id;
-  const media = post.media?.[0];
-  const mediaUrl = resolveMediaUrl(media?.url || media?.secureUrl || '');
-  const author = post.creator;
-  const isMine = String(post.creator?.id || post.creator?._id) === String(session.user.id || session.user._id);
-  const applyEngagement = (engagement: Engagement) => updatePost({ ...post, ...engagement });
-  const run = async (name: string, action: () => Promise<{ engagement: Engagement }>) => {
-    if (busy) return;
-    setBusy(name);
-    try { applyEngagement((await action()).engagement); } catch (error) { Alert.alert('Action failed', error instanceof Error ? error.message : 'Please retry.'); } finally { setBusy(''); }
-  };
-  const nativeShare = () => Share.share({ title: '@seen Wall post', message: `${post.text}\n${WEB_BASE_URL}/posts/${id}` }).catch(() => undefined);
-  return <View style={styles.postCard}>
-    {post.sharedBy ? <Text style={styles.sharedLine}>{userName(post.sharedBy)} reposted</Text> : null}
-    <View style={styles.postTop}><Avatar size={28} user={author} /><View style={styles.postMeta}><View style={styles.authorLine}><Text numberOfLines={1} style={styles.authorName}>{isMine ? 'You' : userName(author)}</Text>{post.creator?.verified ? <Ionicons color={colors.blue} name="checkmark-circle" size={12} /> : null}<Text style={styles.metaText}>· {post.location || 'At seen'} · {relativeTime(post.feedCreatedAt || post.createdAt)}</Text></View></View>{post.context ? <View style={styles.postChip}><Text numberOfLines={1} style={styles.postChipText}>{contextLabels[post.context] || post.context}</Text></View> : null}<Pressable accessibilityLabel="Post options" onPress={() => Alert.alert('Post options', isMine ? 'Edit and delete can be managed from the web profile for now.' : 'Report, block, and hide use the existing web safety tools.') }><Ionicons color={colors.faint} name="ellipsis-horizontal" size={18} /></Pressable></View>
-    {post.shareCaption ? <Text style={styles.shareCaption}>{post.shareCaption}</Text> : null}
-    <Text style={styles.postText}>{post.text}</Text>
-    {mediaUrl ? <Image resizeMode="cover" source={{ uri: mediaUrl }} style={styles.wallMedia} /> : null}
-    <View style={styles.postActions}>
-      <Pressable accessibilityRole="button" disabled={Boolean(busy)} onPress={() => run('react', () => api.reactToWall(id, 'like', post.shareId, session.accessToken))} style={styles.statButton}><Ionicons color={post.viewerReaction ? colors.blue : colors.faint} name={(reactionIcons[post.viewerReaction || ''] || 'heart-outline') as keyof typeof Ionicons.glyphMap} size={18} /><Text style={[styles.statText, post.viewerReaction ? styles.activeText : null]}>{compact(post.reactionCount)}</Text></Pressable>
-      <Pressable accessibilityRole="button" onPress={() => onComment(post)} style={styles.statButton}><Ionicons color={colors.faint} name="chatbubble-outline" size={18} /><Text style={styles.statText}>{compact(post.commentCount)}</Text></Pressable>
-      <Pressable accessibilityRole="button" disabled={Boolean(busy)} onPress={() => run('share', () => api.toggleWallShare(id, '', session.accessToken))} style={styles.statButton}><Ionicons color={post.viewerShared ? colors.blue : colors.faint} name="repeat" size={19} /><Text style={[styles.statText, post.viewerShared ? styles.activeText : null]}>{compact(post.shareCount)}</Text></Pressable>
-      {Number.isFinite(post.viewCount) ? <View style={styles.statButton}><Ionicons color={colors.faint} name="eye-outline" size={18} /><Text style={styles.statText}>{compact(post.viewCount)}</Text></View> : null}
-      <View style={styles.spacer} />
-      <Pressable accessibilityLabel="Save post" disabled={Boolean(busy)} onPress={() => run('save', () => api.toggleWallSave(id, post.shareId, session.accessToken))}><Ionicons color={post.viewerSaved ? colors.blue : colors.faint} name={post.viewerSaved ? 'bookmark' : 'bookmark-outline'} size={20} /></Pressable>
-      <Pressable accessibilityLabel="Share post" onPress={nativeShare}><Ionicons color={colors.faint} name="paper-plane-outline" size={20} /></Pressable>
-    </View>
-  </View>;
+  const label = context === 'Need Help' ? 'Need help' : context === 'Right Now' ? 'Right now' : context;
+  const prompts: Record<string, string> = { 'Need Help': 'What happened — and how can people help?', 'Looking for': 'What are you looking for? What, where, when', Offering: 'What are you offering? Price, condition, where', 'Buy & Sell': 'What are you selling or looking to buy? Price, condition, area', Question: 'Ask it — the more detail, the better the answers', Recommendation: 'What do you recommend — and why?', Event: 'What, where, when — and who should come', Company: 'What would you like to do together? Where and when?', 'Right Now': 'What is happening around you right now?' };
+  const live = rightNow || context === 'Right Now';
+  const days = ({ Company: 7, 'Need Help': 7, 'Looking for': 14, Question: 30, 'Buy & Sell': 30, Offering: 30 } as Record<string, number>)[context];
+  const lifetime = live ? 'Live for 24 hours, then it disappears' : context === 'Recommendation' ? 'On the Wall for 3 months · we’ll ask if it’s still true' : context === 'Event' ? 'On the Wall for 7 days, then it ends' : days ? `On the Wall for ${days} days · we’ll check with you before it ends` : '';
+  const canPost = !busy && !voiceOpen && Boolean(text.trim() || voice);
+  return <Modal animationType="slide" visible={visible} onRequestClose={() => { if (!busy) onClose(); }}>
+    <SafeAreaProvider><SafeAreaView style={compose.safe}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={compose.fill}>
+      <View style={compose.header}>
+        <Pressable accessibilityRole="button" disabled={busy} accessibilityLabel="Back to need categories" onPress={onClose} style={compose.back}><Ionicons color={colors.text} name="chevron-back" size={18} /></Pressable>
+        <Text numberOfLines={1} style={compose.title}>{label}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Post note" disabled={!canPost} onPress={submit} style={[compose.post, !canPost && compose.postDisabled]}>{busy ? <ActivityIndicator color="#000" /> : <Text style={compose.postText}>Post</Text>}</Pressable>
+      </View>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={compose.body}>
+        <View style={compose.identity}><Avatar size={38} user={session.user} /><View style={compose.fill}><Text numberOfLines={1} style={compose.name}>{session.user.username ? `@${session.user.username.replace(/^@/, '')}` : userName(session.user)}</Text><Text numberOfLines={1} style={compose.meta}><Text style={compose.category}>{label}</Text> · {location || 'Worldwide'}</Text></View></View>
+        <TextInput accessibilityLabel="Note text" editable={!busy} maxLength={2000} multiline onChangeText={setText} placeholder={prompts[context] || 'What do you want to share?'} placeholderTextColor="rgba(255,255,255,.4)" style={compose.input} value={text} />
+        {(context === 'Buy & Sell' || context === 'Offering') ? <TextInput accessibilityLabel="Price (optional)" editable={!busy} keyboardType="decimal-pad" maxLength={11} onChangeText={setPrice} placeholder="Price (optional)" placeholderTextColor={colors.faint} style={styles.locationInput} value={price} /> : null}
+        {context === 'Company' || topic === 'Meet people' ? <Text style={compose.safety}>Meet in public places · get to know each other in replies first</Text> : null}
+        {images.length ? <ScrollView horizontal contentContainerStyle={compose.photos}>{images.map(image => <Pressable disabled={busy} accessibilityLabel="Remove photo" key={image.uri} onPress={() => setImages(current => current.filter(item => item.uri !== image.uri))}><Image source={{ uri: image.uri }} style={compose.photo} /><View style={compose.remove}><Ionicons name="close" size={14} color={colors.text} /></View></Pressable>)}</ScrollView> : null}
+        {voiceOpen ? <SeenVoiceComment onCancel={() => setVoiceOpen(false)} onError={message => Alert.alert('Voice note', message)} onSend={async (uri, waveform) => { setVoice({ uri, waveform }); setVoiceOpen(false); }} /> : voice ? <View><SeenAudio active={visible} uri={voice.uri} /><Pressable disabled={busy} onPress={() => setVoice(null)}><Text style={styles.searchNotice}>Remove voice note</Text></Pressable></View> : null}
+        <View style={compose.tools}><Pressable accessibilityRole="button" accessibilityLabel="Attach photo" disabled={busy} onPress={pickImages} style={compose.tool}><Ionicons name="image-outline" size={19} color={colors.muted} /><Text style={compose.toolText}>Photo</Text></Pressable>{!voice && !voiceOpen ? <Pressable accessibilityRole="button" accessibilityLabel="Record voice note" disabled={busy} onPress={() => setVoiceOpen(true)} style={compose.tool}><Ionicons name="mic-outline" size={19} color={colors.muted} /><Text style={compose.toolText}>Voice</Text></Pressable> : null}</View>
+        <View style={compose.settings}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Topic: ${topic || 'Auto'}`} disabled={busy} onPress={() => setSetting(setting === 'topic' ? null : 'topic')} style={compose.cell}><Text style={compose.cellLabel}>TOPIC</Text><View style={compose.valueRow}>{!topic ? <Ionicons name="sparkles-outline" color={colors.blue} size={12} /> : null}<Text numberOfLines={1} style={compose.value}>{topic || 'Auto'}</Text></View></Pressable>
+          <View style={compose.divider} />
+          <Pressable accessibilityRole="button" accessibilityLabel={`Place: ${location || 'Worldwide'}`} disabled={busy} onPress={() => setSetting(setting === 'place' ? null : 'place')} style={compose.cell}><Text style={compose.cellLabel}>PLACE</Text><Text numberOfLines={1} style={compose.value}>{location || 'Worldwide'}</Text></Pressable>
+          <View style={compose.divider} />
+          <Pressable accessibilityRole="switch" accessibilityLabel="Right now" accessibilityState={{ checked: live, disabled: busy || context === 'Right Now' }} disabled={busy || context === 'Right Now'} onPress={() => setRightNow(current => !current)} style={compose.cell}><Text style={compose.cellLabel}>RIGHT NOW</Text><View style={compose.valueRow}><View style={[compose.dot, !live && compose.dotOff]} /><Text style={[compose.value, !live && compose.off]}>{live ? 'On' : 'Off'}</Text></View></Pressable>
+        </View>
+        {setting === 'topic' ? <View style={compose.panel}><View style={compose.panelHeader}><Text style={styles.sheetTitle}>Topic</Text><Pressable accessibilityLabel="Close topic picker" onPress={() => setSetting(null)} style={compose.back}><Ionicons name="close" color={colors.text} size={18} /></Pressable></View><View style={compose.topics}>{['', ...wallTopics].map(item => <Pressable accessibilityRole="button" accessibilityState={{ selected: topic === item }} key={item || 'auto'} onPress={() => { setTopic(item); setSetting(null); }} style={[styles.contextPick, topic === item && styles.contextPickActive]}><Text style={styles.contextPickText}>{item || 'Auto'}</Text></Pressable>)}</View></View> : null}
+        {setting === 'place' ? <View style={compose.panel}><Text style={styles.sheetTitle}>Place</Text><TextInput accessibilityLabel="City or country" editable={!busy} maxLength={120} onChangeText={setLocation} placeholder="City or country" placeholderTextColor={colors.faint} style={[styles.locationInput, { marginTop: 12 }]} value={location} /><View style={compose.panelHeader}><Pressable onPress={() => { setLocation(''); setSetting(null); }} style={compose.tool}><Text style={styles.activeText}>Worldwide</Text></Pressable><Pressable onPress={() => { setLocation(current => current.trim()); setSetting(null); }} style={compose.tool}><Text style={styles.activeText}>Done</Text></Pressable></View></View> : null}
+        {lifetime ? <View style={compose.lifetime}><Ionicons name="time-outline" size={13} color={colors.faint} /><Text style={compose.lifetimeText}>{lifetime}</Text></View> : null}
+        {text.length ? <Text style={compose.counter}>{text.length}/2000</Text> : null}
+      </ScrollView>
+    </KeyboardAvoidingView></SafeAreaView></SafeAreaProvider>
+  </Modal>;
 }
 
 export function WallScreen({ createIntent, onCreateIntentHandled, onNavigate, session }: { createIntent?: CreateTarget | null; onCreateIntentHandled?: () => void; onNavigate: (key: MainTab) => void; session: Session }) {
   const [posts, setPosts] = useState<WallPost[]>([]);
   const [stories, setStories] = useState<StoryGroup[]>([]);
   const [sawYou, setSawYou] = useState<SawYouToday | null>(null);
-  const [filter, setFilter] = useState<typeof filters[number]['key']>('all');
+  const [filters, setFilters] = useState<WallFilters>(initialWallFilters);
+  const [view, setView] = useState<'feed' | 'grid'>('feed');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState('');
   const [composerOpen, setComposerOpen] = useState(false);
+  const [needsPage, setNeedsPage] = useState<'picker' | 'explore' | null>(null);
+  const [composerType, setComposerType] = useState('Need Help');
+  const [activity, setActivity] = useState<WallNeedActivity | null>(null);
+  const [activityLoading, setActivityLoading] = useState(true);
+  const [activityError, setActivityError] = useState('');
+  const activityRevision = useRef(0);
+  const loadActivity = useCallback(async () => {
+    const revision = ++activityRevision.current;
+    setActivityLoading(true); setActivityError('');
+    try { const result = await api.getWallNeedCounts(filters.location, session.accessToken); if (revision === activityRevision.current) setActivity(result); }
+    catch (reason) { if (revision === activityRevision.current) setActivityError(reason instanceof Error ? reason.message : 'Activity unavailable'); }
+    finally { if (revision === activityRevision.current) setActivityLoading(false); }
+  }, [filters.location, session.accessToken]);
+  useEffect(() => { setActivity(null); loadActivity(); const timer = setInterval(loadActivity, 60000); return () => { activityRevision.current++; clearInterval(timer); }; }, [loadActivity]);
+
   const [commentPost, setCommentPost] = useState<WallPost | null>(null);
   const [storyGroup, setStoryGroup] = useState<StoryGroup | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [composerText, setComposerText] = useState('');
+  const [locationOpen, setLocationOpen] = useState(false);
+  const [editPost, setEditPost] = useState<WallPost | null>(null);
+  const [editText, setEditText] = useState('');
+  const [editing, setEditing] = useState(false);
+  const wallList = useRef<FlatList<WallPost>>(null);
+  const feedHeaderOffset = useRef(0);
+  const [returnToFeed, setReturnToFeed] = useState(false);
+  useEffect(() => {
+    if (!returnToFeed || needsPage || loading) return;
+    const timer = setTimeout(() => {
+      wallList.current?.scrollToOffset({ offset: Math.max(0, feedHeaderOffset.current - 12), animated: true });
+      setReturnToFeed(false);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [returnToFeed, needsPage, loading]);
+  const generation = useRef(0);
+  const paging = useRef(false);
+  const viewed = useRef(new Set<string>());
+  const viewability = useRef({ itemVisiblePercentThreshold: 60, minimumViewTime: 1000 }).current;
+  const onVisible = useRef(({ viewableItems }: { viewableItems: { item: WallPost }[] }) => {
+    viewableItems.forEach(({ item }) => {
+      const id = item.originalPostId || item.id;
+      if (viewed.current.has(id)) return;
+      viewed.current.add(id);
+      api.markWallViewed(id).then(result => setPosts(current => current.map(post => (post.originalPostId || post.id) === id ? { ...post, viewCount: result.viewCount } : post))).catch(() => viewed.current.delete(id));
+    });
+  }).current;
+  const query = wallQuery(filters);
   const load = useCallback(async () => {
+    const request = ++generation.current;
     setError('');
     try {
-      const [wall, storyData, today] = await Promise.all([api.listWall(40, session.accessToken), api.listWallStories(session.accessToken), api.getSawYouToday(session.accessToken)]);
-      setPosts(wall.items || []);
-      setStories([...(storyData.viewer ? [{ user: storyData.viewer, activeStatus: storyData.viewer.activeStatus, stories: storyData.viewer.stories, storyCount: storyData.viewer.storyCount, hasUnseenStories: storyData.viewer.hasUnseenStories }] : []), ...(storyData.items || [])]);
-      setSawYou(today);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Wall is unavailable.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
+      const result = await api.listWallFeed(query, session.accessToken);
+      if (request !== generation.current) return;
+      setPosts((result.items || []).map(normalizeWallPost)); setPage(1); setHasMore(result.pagination.page < (result.pagination.pages || 0));
+    } catch (reason) { if (request === generation.current) setError(reason instanceof Error ? reason.message : 'Wall is unavailable.'); }
+    finally { if (request === generation.current) { setLoading(false); setRefreshing(false); } }
+  }, [query, session.accessToken]);
+  const loadExtras = useCallback(async () => {
+    const results = await Promise.allSettled([api.listWallStories(session.accessToken), api.getSawYouToday(session.accessToken)]);
+    if (results[0].status === 'fulfilled') {
+      const data = results[0].value;
+      setStories([...(data.viewer ? [{ user: data.viewer, activeStatus: data.viewer.activeStatus, stories: data.viewer.stories, storyCount: data.viewer.storyCount, hasUnseenStories: data.viewer.hasUnseenStories }] : []), ...(data.items || [])]);
     }
+    if (results[1].status === 'fulfilled') setSawYou(results[1].value);
   }, [session.accessToken]);
-  useEffect(() => { load(); }, [load]);
-  useEffect(() => {
-    if (createIntent !== 'note') return;
-    setComposerOpen(true);
-    onCreateIntentHandled?.();
-  }, [createIntent, onCreateIntentHandled]);
-  const visiblePosts = useMemo(() => {
-    const selected = filters.find((item) => item.key === filter);
-    if (!selected?.contexts.length) return posts;
-    return posts.filter((post) => selected.contexts.includes(post.context as never));
-  }, [filter, posts]);
-  const updatePost = (updated: WallPost) => setPosts((current) => current.map((item) => item.id === updated.id ? updated : item));
-  const addPost = (post: WallPost) => setPosts((current) => [post, ...current.filter((item) => item.id !== post.id)]);
-  const header = <><StoryPresenceRow onOpenStory={setStoryGroup} onStatus={() => onNavigate('profile')} session={session} stories={stories} /><ScrollView contentContainerStyle={styles.filters} horizontal showsHorizontalScrollIndicator={false}>{filters.map((item) => <Pressable key={item.key} onPress={() => setFilter(item.key)} style={[styles.filterChip, filter === item.key && styles.filterChipActive]}><Text style={[styles.filterText, filter === item.key && styles.filterTextActive]}>{item.label}</Text></Pressable>)}</ScrollView>{sawYou && sawYou.count > 0 ? <Pressable onPress={() => onNavigate('profile')} style={styles.sawYou}><Text style={styles.sawYouText}>{sawYou.count} saw you today ›</Text></Pressable> : null}<Pressable accessibilityRole="button" onPress={() => setComposerOpen(true)} style={styles.inlineComposer}><Avatar size={28} user={session.user} /><Text style={styles.inlinePlaceholder}>Share what you've seen...</Text><Ionicons color={colors.faint} name="image-outline" size={18} /></Pressable></>;
-  return <SafeAreaView style={styles.safe}><View style={styles.screen}>{loading ? <><StoryPresenceRow onOpenStory={() => undefined} onStatus={() => undefined} session={session} stories={[]} /><SkeletonRows count={5} /></> : <FlatList contentContainerStyle={styles.list} data={visiblePosts} keyExtractor={(item) => item.id} ListEmptyComponent={<ScreenState icon="easel-outline" title={error ? 'Wall could not load' : 'No posts here yet'} message={error || (filter === 'all' ? 'Real Wall posts will appear here.' : 'Try another filter.')} onPress={error ? load : undefined} />} ListHeaderComponent={header} refreshControl={<RefreshControl onRefresh={() => { setRefreshing(true); load(); }} refreshing={refreshing} tintColor={colors.blue} />} renderItem={({ item }) => <WallPostCard onComment={setCommentPost} post={item} session={session} updatePost={updatePost} />} /> }<StoryModal group={storyGroup} onClose={() => setStoryGroup(null)} session={session} /><ComposerModal onClose={() => setComposerOpen(false)} onCreated={addPost} session={session} visible={composerOpen} /><CommentsModal onClose={() => setCommentPost(null)} post={commentPost} session={session} updatePost={updatePost} /><BottomNav active="wall" avatar={session.user.avatar} name={session.user.name || session.user.username} onSelect={onNavigate} /></View></SafeAreaView>;
+  useEffect(() => { setLoading(true); setPosts([]); setHasMore(false); load(); return () => { generation.current++; }; }, [load]);
+  useEffect(() => { loadExtras(); api.getWallView().then(result => setView(result.view)).catch(() => undefined); }, [loadExtras]);
+  useEffect(() => { if (createIntent === 'note') { setNeedsPage('picker'); onCreateIntentHandled?.(); } }, [createIntent, onCreateIntentHandled]);
+  const loadMore = async () => {
+    if (!hasMore || paging.current || loading || refreshing) return;
+    paging.current = true; setLoadingMore(true);
+    const request = generation.current;
+    try { const result = await api.listWallFeed(wallQuery(filters, page + 1), session.accessToken); if (request !== generation.current) return; setPosts(current => mergeWallPosts(current, result.items.map(normalizeWallPost))); setPage(result.pagination.page); setHasMore(result.pagination.page < (result.pagination.pages || 0)); setError(''); }
+    catch (reason) { if (request === generation.current) setError(reason instanceof Error ? reason.message : 'Could not load more notes.'); }
+    finally { paging.current = false; setLoadingMore(false); }
+  };
+  const updatePost = (updated: WallPost) => { setPosts(current => updateWallPost(current, updated)); setCommentPost(current => current && (current.originalPostId || current.id) === (updated.originalPostId || updated.id) ? { ...updated, id: current.id } : current); };
+  const removePost = (id: string, authorId?: string) => setPosts(current => current.filter(post => (post.originalPostId || post.id) !== id && (!authorId || String((post.author || post.creator)?.id || (post.author || post.creator)?._id) !== authorId)));
+  const toggle = (key: string) => setFilters(current => ({ ...current, selected: current.selected.includes(key) ? current.selected.filter(item => item !== key) : [...current.selected, key] }));
+  const saveView = async (next: 'feed' | 'grid') => { const previous = view; setView(next); try { await api.setWallView(next); } catch (reason) { setView(previous); Alert.alert('Could not save view', reason instanceof Error ? reason.message : 'Please retry.'); } };
+  const edit = async () => { if (!editPost || editing || !editText.trim()) return; setEditing(true); try { updatePost((await api.editFeedPost(editPost, editText.trim())).post); setEditPost(null); } catch (reason) { Alert.alert('Could not edit note', reason instanceof Error ? reason.message : 'Please retry.'); } finally { setEditing(false); } };
+  const needButton = (item: typeof wallNeeds[number]) => { const selected = filters.selected.includes(item.key); return <Pressable accessibilityRole="button" accessibilityState={{ selected }} key={item.key} onPress={() => toggle(item.key)} style={styles.needItem}><LinearGradient colors={selected ? ['#304356', '#172431'] : ['#292B2D', '#101214']} style={[styles.needCircle, selected && styles.needSelected]}><Ionicons name={item.icon} size={22} color={selected ? colors.blue : '#E5E5E5'} />{item.key === 'right_now' && !activityError && (activity?.counts.right_now || 0) > 0 ? <View style={styles.liveDot} /> : null}</LinearGradient><Text numberOfLines={1} style={[styles.needLabel, selected && styles.activeText]}>{item.label}</Text></Pressable>; };
+  const header = <>
+    <View style={styles.wallHeader}><Text style={styles.wallTitle}>Wall</Text><View style={styles.spacer} /><Pressable accessibilityLabel="Search Wall" onPress={() => setSearchOpen(true)} style={styles.headerCircle}><Ionicons name="search-outline" size={21} color={colors.muted} /></Pressable><Pressable accessibilityLabel="Create a note" onPress={() => { loadActivity(); setNeedsPage('picker'); }} style={styles.headerCircle}><Ionicons name="add" size={22} color={colors.muted} /></Pressable></View>
+    <Pressable accessibilityLabel="Choose Wall location" onPress={() => setLocationOpen(true)} style={styles.locationButton}><Ionicons name="earth" size={13} color={colors.blue} /><Text style={styles.locationLabel}>{filters.location || 'Worldwide'}</Text><Ionicons name="chevron-down" size={11} color={colors.faint} /></Pressable>
+    <StoryPresenceRow onSeen={() => onNavigate('seen')} onOpenStory={setStoryGroup} onStatus={() => onNavigate('profile')} session={session} stories={stories} />
+    <Pressable accessibilityRole="button" onPress={() => { loadActivity(); setNeedsPage('picker'); }} style={styles.inlineComposer}><Avatar size={30} user={session.user} /><Text style={styles.inlinePlaceholder}>What do you need today?</Text><View style={styles.composerPlus}><Ionicons name="add" color={colors.blue} size={18} /></View></Pressable>
+    <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Explore needs</Text><Pressable onPress={() => { loadActivity(); setNeedsPage('explore'); }} hitSlop={10}><Text style={styles.allText}>All &#8250;</Text></Pressable></View>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.needsRow}>{wallNeeds.slice(0, 6).map(needButton)}<Pressable onPress={() => { loadActivity(); setNeedsPage('explore'); }} style={styles.needItem}><View style={styles.needCircle}><Ionicons name="ellipsis-horizontal" color={colors.muted} size={22} /></View><Text style={styles.needLabel}>More</Text></Pressable></ScrollView>
+    {sawYou && sawYou.count > 0 ? <Pressable onPress={() => onNavigate('profile')} style={styles.sawYou}><Text style={styles.sawYouText}>{sawYou.count} saw you today &#8250;</Text></Pressable> : null}
+    <View onLayout={event => { feedHeaderOffset.current = event.nativeEvent.layout.y; }} style={styles.feedHeader}><Text numberOfLines={1} style={styles.feedHeading}>{filters.selected.length ? [...wallNeeds, ...wallTopicOptions.filter(item => item.key !== 'meet_people')].filter(item => filters.selected.includes(item.key)).map(item => item.label).join(' \u00b7 ') : 'For you'}<Text style={styles.feedLocation}> ? {filters.location || 'Worldwide'}</Text></Text><View style={styles.viewSwitch}>{(['feed', 'grid'] as const).map(mode => <Pressable key={mode} accessibilityLabel={`${mode} view`} accessibilityState={{ selected: view === mode }} onPress={() => saveView(mode)} style={[styles.viewButton, view === mode && styles.viewActive]}><Ionicons name={mode === 'feed' ? 'list-outline' : 'grid-outline'} color={view === mode ? colors.text : colors.faint} size={16} /></Pressable>)}</View></View>
+    {filters.q ? <Pressable onPress={() => setFilters(current => ({ ...current, q: '' }))}><Text style={styles.searchNotice}>Search: {filters.q} &#215;</Text></Pressable> : null}
+    {loading ? <SkeletonRows count={3} /> : null}
+  </>;
+  return <SafeAreaView style={styles.safe}><View style={styles.screen}><WallToast /><FlatList ref={wallList} onViewableItemsChanged={onVisible} viewabilityConfig={viewability} key={view} numColumns={view === 'grid' ? 2 : 1} columnWrapperStyle={view === 'grid' ? styles.gridRow : undefined} contentContainerStyle={styles.list} data={loading ? [] : posts} keyExtractor={item => item.id} ListHeaderComponent={header} ListEmptyComponent={loading ? undefined : <ScreenState icon="easel-outline" title={error ? 'Wall could not load' : 'No notes here yet'} action={error ? 'Retry' : 'Clear filters'} message={error || 'Try another need or location, or share the first note.'} onPress={error ? load : () => setFilters(initialWallFilters)} />} ListFooterComponent={loadingMore ? <ActivityIndicator color={colors.blue} style={{ padding: 20 }} /> : posts.length && error ? <Pressable onPress={load}><Text style={styles.searchNotice}>{error} &#183; Retry</Text></Pressable> : undefined} onEndReached={() => { if (!error) loadMore(); }} onEndReachedThreshold={.4} refreshControl={<RefreshControl onRefresh={() => { setRefreshing(true); load(); loadExtras(); loadActivity(); }} refreshing={refreshing} tintColor={colors.blue} />} renderItem={({ item }) => <WallPostCard grid={view === 'grid'} onEdit={post => { setEditPost(post); setEditText(post.text); }} onRemove={removePost} onComment={post => { setCommentPost(post); api.markWallViewed(post.originalPostId || post.id).catch(() => undefined); }} post={item} session={session} updatePost={updatePost} />} />
+    <WallSearchPage visible={searchOpen} session={session} onClose={() => setSearchOpen(false)} onAsk={question => { setSearchOpen(false); setComposerType('Question'); setComposerText(question); setComposerOpen(true); }} />
+    <Modal visible={Boolean(editPost)} transparent animationType="slide" onRequestClose={() => { if (!editing) setEditPost(null); }}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalBackdrop}><View style={styles.sheet}><Text style={styles.sheetTitle}>Edit note</Text><TextInput editable={!editing} multiline maxLength={2000} value={editText} onChangeText={setEditText} style={styles.composerInput} /><Pressable disabled={editing || !editText.trim()} onPress={edit} style={styles.publishButton}>{editing ? <ActivityIndicator /> : <Text style={styles.publishText}>Save changes</Text>}</Pressable><Pressable disabled={editing} onPress={() => setEditPost(null)}><Text style={styles.searchNotice}>Cancel</Text></Pressable></View></KeyboardAvoidingView></Modal>
+    <WallLocationSheet visible={locationOpen} value={filters.location} onClose={() => setLocationOpen(false)} onSelect={place => setFilters(current => ({ ...current, location: place.label, scope: place.label ? 'custom' : 'worldwide' }))} /><StoryModal group={storyGroup} groups={stories} onClose={() => { setStoryGroup(null); loadExtras(); }} session={session} updatePost={updatePost} /><WallNeedsPage mode={needsPage} onClose={() => { if (needsPage === 'explore' && filters.selected.length) setReturnToFeed(true); setNeedsPage(null); }} onSelect={type => { setComposerText(''); setComposerType(type); setNeedsPage(null); setComposerOpen(true); }} onToggle={toggle} selected={filters.selected} activity={activity} loading={activityLoading} error={activityError} onRetry={loadActivity} location={filters.location} /><ComposerModal initialText={composerText} initialType={composerType} initialLocation={filters.location} onClose={() => { setComposerOpen(false); setNeedsPage('picker'); }} onCreated={() => { setComposerOpen(false); setFilters(initialWallFilters); load(); loadActivity(); }} session={session} visible={composerOpen} /><WallNoteScreen onClose={() => setCommentPost(null)} post={commentPost} session={session} updatePost={updatePost} onRemove={removePost} /><BottomNav compactProfile active="wall" avatar={session.user.avatar} name={session.user.name || session.user.username} onSelect={onNavigate} /></View></SafeAreaView>;
 }
-
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
-  screen: { flex: 1, backgroundColor: colors.bg },
-  list: { paddingBottom: 10 },
-  storyRow: { paddingHorizontal: 18, paddingTop: 18, paddingBottom: 10, gap: 14 },
-  storyItem: { width: 64, alignItems: 'center' },
-  seenBubble: { width: 58, height: 58, borderRadius: 29, borderWidth: 2, borderColor: colors.blue, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
-  storyAvatar: { width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.line },
-  storyAvatarActive: { borderColor: colors.blue },
-  storyName: { color: colors.text, fontSize: 10, fontWeight: '800', marginTop: 6, maxWidth: 64 },
-  storyStatus: { color: colors.blue, fontSize: 9, fontWeight: '800', marginTop: 2, maxWidth: 70 },
-  storyViewer: { flex: 1, backgroundColor: colors.bg, justifyContent: 'center' },
-  storyViewerHeader: { position: 'absolute', left: 16, top: 48, right: 70, zIndex: 2, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  storyViewerName: { color: colors.text, fontSize: 13, fontWeight: '900' },
-  storyViewerStatus: { color: colors.blue, fontSize: 10, marginTop: 2 },
-  storyClose: { position: 'absolute', right: 16, top: 45, zIndex: 3, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,.08)' },
-  storyImage: { width: '100%', height: '72%' },
-  storyCaption: { color: colors.text, fontSize: 14, lineHeight: 20, textAlign: 'center', paddingHorizontal: 28 },
-  filters: { paddingHorizontal: 18, paddingVertical: 7, gap: 7 },
-  filterChip: { paddingHorizontal: 13, paddingVertical: 7, borderRadius: 99, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line },
-  filterChipActive: { backgroundColor: colors.text, borderColor: colors.text },
-  filterText: { color: colors.muted, fontSize: 10, fontWeight: '900' },
-  filterTextActive: { color: colors.bg },
-  sawYou: { paddingHorizontal: 18, paddingVertical: 4 },
-  sawYouText: { color: colors.muted, fontSize: 11 },
-  inlineComposer: { minHeight: 50, marginHorizontal: 18, marginTop: 4, marginBottom: 12, borderWidth: 1, borderColor: colors.line, borderRadius: 14, backgroundColor: colors.surface, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14 },
-  inlinePlaceholder: { color: colors.muted, fontSize: 12, flex: 1 },
-  postCard: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: colors.line },
-  sharedLine: { color: colors.faint, fontSize: 10, marginBottom: 8, marginLeft: 38 },
-  postTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  postMeta: { flex: 1, minWidth: 0 },
-  authorLine: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  authorName: { color: colors.text, fontSize: 12, fontWeight: '900', maxWidth: 82 },
-  metaText: { color: colors.faint, fontSize: 10, flexShrink: 1 },
-  postChip: { maxWidth: 98, borderRadius: 99, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface2, paddingHorizontal: 9, paddingVertical: 4 },
-  postChipText: { color: colors.muted, fontSize: 9, fontWeight: '800' },
-  shareCaption: { color: colors.blue, fontSize: 12, lineHeight: 18, marginTop: 10 },
-  postText: { color: colors.text, fontSize: 14, lineHeight: 21, marginTop: 10 },
-  wallMedia: { marginTop: 12, width: 104, height: 104, borderRadius: 12, backgroundColor: colors.surface2 },
-  postActions: { flexDirection: 'row', alignItems: 'center', gap: 13, marginTop: 13 },
-  statButton: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 34 },
-  statText: { color: colors.faint, fontSize: 11, fontWeight: '700' },
-  activeText: { color: colors.blue },
-  spacer: { flex: 1 },
-  modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,.58)' },
-  sheet: { maxHeight: '86%', borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface, padding: 18 },
-  sheetHandle: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,.25)', marginBottom: 14 },
-  sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  sheetTitle: { color: colors.text, fontSize: 17, fontWeight: '900' },
-  composerIdentity: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 16 },
-  composerName: { color: colors.text, fontSize: 13, fontWeight: '900' },
-  composerInput: { minHeight: 116, color: colors.text, fontSize: 16, lineHeight: 23, textAlignVertical: 'top', marginTop: 14 },
-  contextRow: { gap: 7, paddingVertical: 10 },
-  contextPick: { borderRadius: 99, borderWidth: 1, borderColor: colors.line, paddingHorizontal: 11, paddingVertical: 7 },
-  contextPickActive: { borderColor: colors.blue, backgroundColor: 'rgba(156,203,255,.12)' },
-  contextPickText: { color: colors.muted, fontSize: 10, fontWeight: '800' },
-  contextPickTextActive: { color: colors.blue },
-  locationInput: { height: 44, borderRadius: 12, backgroundColor: colors.surface2, borderWidth: 1, borderColor: colors.line, color: colors.text, paddingHorizontal: 12, fontSize: 13 },
-  publishButton: { height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.blue, marginTop: 12 },
-  publishText: { color: colors.bg, fontWeight: '900', fontSize: 14 },
-  disabled: { opacity: .55 },
-  emptySmall: { color: colors.muted, textAlign: 'center', paddingVertical: 28 },
-  commentsList: { maxHeight: 360, marginTop: 12 },
-  commentRow: { flexDirection: 'row', gap: 9, marginBottom: 10 },
-  commentBubble: { flex: 1, backgroundColor: colors.surface2, borderRadius: 13, padding: 10 },
-  commentName: { color: colors.text, fontSize: 11, fontWeight: '900' },
-  commentText: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 2 },
-  commentInputRow: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 12 },
-  commentInput: { flex: 1, height: 42, borderRadius: 21, backgroundColor: colors.surface2, borderWidth: 1, borderColor: colors.line, color: colors.text, paddingHorizontal: 14 },
-  sendCircle: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.blue },
-});

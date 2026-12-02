@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import type { ComponentProps, ReactElement } from 'react';
+import { ActivityIndicator, Modal as NativeModal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { api } from '../services/api';
 import { colors } from '../theme';
 import { CoinAmount } from './CoinAmount';
+type CompatibleModalProps = Omit<ComponentProps<typeof NativeModal>, 'onRequestClose'> & { onRequestClose?: () => boolean | void };
+const Modal = NativeModal as unknown as (props: CompatibleModalProps) => ReactElement;
 
 const MESSAGE_PRICES = [50, 100, 200, 500];
 const CALL_PRICES = [100, 300, 500, 800, 1500];

@@ -1,3 +1,5 @@
+const requiredVersion = (value: number | undefined) => { if (value == null) throw new Error('Draft version is missing. Please reload the draft.'); return value; };
+const requiredChapterId = (value: string | undefined) => { if (!value) throw new Error('Chapter ID is missing. Please reload the draft.'); return value; };
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -93,21 +95,21 @@ export function SeenComposer({ accessToken, onBack, onPublished }: { accessToken
       let current = (await api.getMyPublication(draft.id, accessToken)).publication;
       for (let index = 0; index < chapters.length; index += 1) {
         const local = chapters[index]; setProgress(`Saving chapter ${index + 1} of ${chapters.length}…`);
-        const added = await api.addSeenChapter(draft.id, local.title.trim(), normalized(local.blocks), current.statusVersion, accessToken);
+        const added = await api.addSeenChapter(draft.id, local.title.trim(), normalized(local.blocks), requiredVersion(current.statusVersion), accessToken);
         current = (await api.getMyPublication(draft.id, accessToken)).publication;
         const pending = local.blocks.filter((block) => ['IMAGE', 'VIDEO', 'AUDIO', 'VOICE'].includes(block.type) && block.asset);
         if (pending.length) {
           const complete = [...local.blocks];
           for (const block of pending) {
             setProgress(`Uploading chapter ${index + 1} photo…`);
-            const media = await api.uploadSeenBlock(draft.id, added.chapter.stableChapterId, block.id, block.type as 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE', block.asset!, accessToken);
+            const media = await api.uploadSeenBlock(draft.id, requiredChapterId(added.chapter.stableChapterId), block.id, block.type as 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE', block.asset!, accessToken);
             const found = complete.find((item) => item.id === block.id); if (found) found.media = media;
           }
-          await api.updateSeenChapter(draft.id, added.chapter.stableChapterId, local.title.trim(), normalized(complete), current.statusVersion, accessToken);
+          await api.updateSeenChapter(draft.id, requiredChapterId(added.chapter.stableChapterId), local.title.trim(), normalized(complete), requiredVersion(current.statusVersion), accessToken);
           current = (await api.getMyPublication(draft.id, accessToken)).publication;
         }
       }
-      if (shouldPublish) { setProgress('Publishing…'); await api.submitSeen(draft.id, current.statusVersion, accessToken); }
+      if (shouldPublish) { setProgress('Publishing…'); await api.submitSeen(draft.id, requiredVersion(current.statusVersion), accessToken); }
       onPublished();
     } catch (reason) { setError(reason instanceof Error ? reason.message : `Could not ${shouldPublish ? 'publish' : 'save'} this Seen.`); }
     finally { setBusy(false); setProgress(''); }

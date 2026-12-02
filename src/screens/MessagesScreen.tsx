@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, DeviceEventEmitter, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import type { ComponentProps, ReactElement } from 'react';
+import { ActivityIndicator, Alert, DeviceEventEmitter, FlatList, Image, KeyboardAvoidingView, Modal as NativeModal, Platform, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
@@ -18,6 +19,8 @@ import { DirectAccessSettingsScreen } from '../components/DirectAccessSettingsSc
 import { DirectAccessOfferScreen } from '../components/DirectAccessOfferScreen';
 import { CoinAmount } from '../components/CoinAmount';
 import { GiftArt } from '../components/GiftArt';
+type CompatibleModalProps = Omit<ComponentProps<typeof NativeModal>, 'onRequestClose'> & { onRequestClose?: () => boolean | void };
+const Modal = NativeModal as unknown as (props: CompatibleModalProps) => ReactElement;
 import { UniversalGiftPicker } from '../components/UniversalGiftPicker';
 import { ScreenState, SkeletonRows } from '../components/ScreenState';
 import { api, resolveMediaUrl, type PaidCall } from '../services/api';
@@ -637,7 +640,7 @@ function LegacyPaidCallCards({ calls, myId, onRefresh }: { calls: PaidCall[]; my
   })}</View>;
 }
 
-function ChatModal({ conversation, onClose, onDirectAccessOpened, onRefresh, presence, session }: { conversation: Conversation | null; onClose: () => void; onDirectAccessOpened: (window: DirectAccessWindow) => void; onRefresh: () => void; presence?: { active_now?: boolean; at_seen?: boolean; activeStatus?: User['activeStatus'] }; session: Session }) {
+export function ChatModal({ conversation, onClose, onDirectAccessOpened = () => undefined, onRefresh, presence, session }: { conversation: Conversation | null; onClose: () => void; onDirectAccessOpened?: (window: DirectAccessWindow) => void; onRefresh: () => void; presence?: { active_now?: boolean; at_seen?: boolean; activeStatus?: User['activeStatus'] }; session: Session }) {
   const insets = useSafeAreaInsets();
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState('');
