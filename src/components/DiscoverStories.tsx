@@ -1,0 +1,127 @@
+import { WallNoteScreen } from '../screens/WallNoteScreen';
+import { sharedNoteId, sharedNoteFrame } from '../utils/sharedNoteStory';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, AppState, Image, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Feather } from '@expo/vector-icons';
+import { VideoView, useVideoPlayer } from 'expo-video';
+import { Avatar } from './Avatar';
+import { StoryHeart } from './StoryHeart';
+import { StoryActions } from './StoryActions';
+import { LinearGradient } from 'expo-linear-gradient';
+import { api, resolveMediaUrl, WEB_BASE_URL } from '../services/api';
+import { colors } from '../theme';
+import { discoverId, discoverName, discoverUsername } from '../utils/discoverPresentation';
+import { relativeTime } from '../utils/format';
+import type { DiscoverPerson, DiscoverStory, Session, WallPost } from '../types';
+
+function StoryVideo({ uri, paused, muted, onProgress, onEnd, onError }: { uri: string; paused: boolean; muted: boolean; onProgress: (value: number) => void; onEnd: () => void; onError: () => void }) {
+  const player = useVideoPlayer(uri, video => { video.muted = true; video.timeUpdateEventInterval = .1; });
+  const callbacks = useRef({ onProgress, onEnd, onError }); callbacks.current = { onProgress, onEnd, onError };
+  useEffect(() => { if (paused) player.pause(); else player.play(); }, [paused, player]);
+  useEffect(() => { player.muted = muted; }, [player, muted]);
+  useEffect(() => {
+    const end = player.addListener('playToEnd', () => callbacks.current.onEnd());
+    const time = player.addListener('timeUpdate', ({ currentTime }) => { if (player.duration > 0) callbacks.current.onProgress(Math.min(.999, currentTime / player.duration)); });
+    const status = player.addListener('statusChange', ({ status }) => { if (status === 'error') callbacks.current.onError(); });
+    return () => { end.remove(); time.remove(); status.remove(); };
+  }, [player]);
+  return <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} />;
+}
+
+export function DiscoverStories({ people, initialPersonIndex, session, onClose, onProfile, onViewed, onMuted, onPostUpdate }: { people: DiscoverPerson[]; initialPersonIndex: number; session: Session; onClose: () => void; onProfile: (person: DiscoverPerson) => void; onViewed: (id: string) => void; onMuted?: (creatorId: string) => void; onPostUpdate?: (post: WallPost) => void }) {
+  // Use the app window's insets outside the native modal so images and videos
+  // share explicit padding below the status bar and above the home indicator.
+  const insets = useSafeAreaInsets();
+  const [notePost, setNotePost] = useState<WallPost | null>(null);
+  const [mediaSize, setMediaSize] = useState({ width: 360, height: 640 });
+  const [imageRatio, setImageRatio] = useState(9 / 16);
+  const [panel, setPanel] = useState<'menu' | 'share' | null>(null), [muted, setMuted] = useState(true);
+  const [personIndex, setPersonIndex] = useState(initialPersonIndex), [index, setIndex] = useState(0), [stories, setStories] = useState<DiscoverStory[]>([]);
+  const [loading, setLoading] = useState(true), [error, setError] = useState(''), [retry, setRetry] = useState(0), [progress, setProgress] = useState(0);
+  const [held, setHeld] = useState(false), [reply, setReply] = useState(''), [focused, setFocused] = useState(false), [sending, setSending] = useState(false), [foreground, setForeground] = useState(AppState.currentState === 'active');
+  const [mediaReady, setMediaReady] = useState(false), [mediaFailed, setMediaFailed] = useState(false), longPress = useRef(false);
+  const person = people[personIndex], story = stories[index], callbacks = useRef({ onClose, onProfile, onViewed });
+  callbacks.current = { onClose, onProfile, onViewed };
+  const [heartBurst, setHeartBurst] = useState(0), [reactionToast, setReactionToast] = useState('');
+  const sendLock = useRef(false), currentStory = useRef(story?.id); currentStory.current = story?.id;
+  useEffect(() => { setHeartBurst(0); setReactionToast(''); }, [story?.id]);
+  useEffect(() => { if (!reactionToast) return; const timer = setTimeout(() => setReactionToast(''), 1600); return () => clearTimeout(timer); }, [reactionToast]);
+  const viewed = useRef(new Set<string>()), actionBusy = useRef(false);
+  useEffect(() => { const sub = AppState.addEventListener('change', state => setForeground(state === 'active')); return () => sub.remove(); }, []);
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true); setError(''); setStories([]); setProgress(0); setReply('');
+    const load = async () => {
+      try {
+        const result = person.stories?.length ? { items: person.stories } : await api.discoverStories(discoverId(person));
+        if (cancelled) return;
+        const items = result.items || result.stories || [];
+        if (!items.length) { callbacks.current.onProfile(person); return; }
+        setStories(items); const first = items.findIndex(item => !item.viewed && !viewed.current.has(item.id)); setIndex(Math.max(0, first));
+      } catch (cause) { if (!cancelled) setError(cause instanceof Error ? cause.message : 'Could not load stories.'); }
+      finally { if (!cancelled) setLoading(false); }
+    };
+    void load(); return () => { cancelled = true; };
+  }, [person, retry]);
+  const next = useCallback(() => {
+    setProgress(0);
+    if (index + 1 < stories.length) setIndex(index + 1);
+    else if (personIndex + 1 < people.length) setPersonIndex(personIndex + 1);
+    else callbacks.current.onClose();
+  }, [index, stories.length, personIndex, people.length]);
+  const previous = () => { setProgress(0); if (index > 0) setIndex(index - 1); else if (personIndex > 0) setPersonIndex(personIndex - 1); };
+  useEffect(() => { setProgress(0); setReply(''); setMediaReady(false); setMediaFailed(false); }, [story?.id]);
+  useEffect(() => {
+    if (!story?.id || viewed.current.has(story.id)) return;
+    const id = story.id;
+    api.markStoryViewed(id, session.accessToken).then(() => { viewed.current.add(id); callbacks.current.onViewed(id); }).catch(() => undefined);
+  }, [story?.id, session.accessToken]);
+  const paused = Boolean(notePost) || held || focused || sending || !foreground || Boolean(panel);
+  useEffect(() => {
+    if (!story || paused || loading || error || mediaFailed || story.mediaType === 'video' || (!mediaReady && Boolean(story.mediaUrl || story.image || story.thumbnailUrl))) return;
+    const timer = setInterval(() => setProgress(value => Math.min(1, value + 50 / (Math.max(1, story.duration || (story.mediaType === 'video' ? 15 : 5)) * 1000))), 50);
+    return () => clearInterval(timer);
+  }, [story, paused, loading, error, mediaReady, mediaFailed]);
+  useEffect(() => { if (progress >= 1 && !paused) next(); }, [progress, next, paused]);
+  const send = async (reaction?: string) => {
+    if (!story || sendLock.current || (!reaction && !reply.trim()) || (reaction && story.allowReactions === false)) return;
+    const id = story.id, previousReaction = story.viewerReaction, nextReaction = previousReaction ? '' : reaction;
+    sendLock.current = true; setSending(true);
+    if (reaction) {
+      setStories(items => items.map(item => item.id === id ? { ...item, viewerReaction: nextReaction || null } : item));
+      if (nextReaction) setHeartBurst(value => value + 1);
+    }
+    try {
+      if (reaction) {
+        const result = await api.reactDiscoverStory(id, nextReaction || '');
+        setStories(items => items.map(item => item.id === id ? { ...item, viewerReaction: result.reaction } : item));
+        if (result.reaction && currentStory.current === id) setReactionToast(`Sent to ${discoverName(person).split(' ')[0]}`);
+      } else { await api.replyDiscoverStory(id, reply.trim()); if (currentStory.current === id) setReply(''); Alert.alert('Reply sent'); }
+    } catch (cause) {
+      if (reaction) { setStories(items => items.map(item => item.id === id ? { ...item, viewerReaction: previousReaction } : item)); if (currentStory.current === id) { setHeartBurst(0); setReactionToast(''); } }
+      Alert.alert('Could not send', cause instanceof Error ? cause.message : 'Please try again.');
+    } finally { sendLock.current = false; setSending(false); }
+  };
+  const uri = resolveMediaUrl(story?.mediaUrl || story?.image || story?.thumbnailUrl || '');
+  return <Modal visible presentationStyle="fullScreen" statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={() => { if (!actionBusy.current) { if (panel) setPanel(null); else onClose(); } }}><View style={[s.safe, { paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]}><KeyboardAvoidingView style={s.flex} behavior="height">
+    <View style={s.progressRow}>{stories.map((item, i) => <View key={item.id} style={s.track}><View style={[s.fill, { width: `${(i < index ? 1 : i === index ? progress : 0) * 100}%` }]} /></View>)}</View>
+    <View style={s.header}><Pressable accessibilityLabel={`Open ${discoverName(person)}'s profile`} onPress={() => onProfile(person)} style={s.person}><Avatar size={32} user={{ ...person, avatar: person.avatar || person.creator?.avatar }} /><Text numberOfLines={1} style={s.name}>{discoverUsername(person) ? `@${discoverUsername(person)}` : discoverName(person)}<Text style={s.age}>{story?.createdAt ? ` · ${relativeTime(story.createdAt)}` : ''}</Text></Text></Pressable><Pressable accessibilityLabel={muted ? 'Unmute story' : 'Mute story'} hitSlop={8} onPress={() => setMuted(value => !value)}><Feather name={muted ? 'volume-x' : 'volume-2'} color={colors.text} size={16} /></Pressable><Pressable accessibilityLabel="Story options" hitSlop={8} disabled={!story || loading} onPress={() => { Keyboard.dismiss(); setPanel('menu'); }}><Feather name="more-horizontal" color={colors.text} size={20} /></Pressable><Pressable accessibilityLabel="Close stories" hitSlop={8} onPress={onClose}><Feather name="x" size={22} color={colors.text} /></Pressable></View>
+<View style={s.media} onLayout={event => setMediaSize(event.nativeEvent.layout)}><LinearGradient pointerEvents="none" colors={['rgba(0,0,0,.35)', 'transparent']} style={s.topShade} />
+      {loading ? <ActivityIndicator color={colors.blue} /> : error || mediaFailed ? <View style={s.notice}><Text style={s.caption}>{error || 'Could not load story media.'}</Text><Pressable onPress={() => setRetry(value => value + 1)}><Text style={s.link}>Try again</Text></Pressable><Pressable onPress={next}><Text style={s.link}>Next story</Text></Pressable></View> : uri ? story?.mediaType === 'video' ? <StoryVideo key={story.id} uri={uri} paused={paused} muted={muted} onProgress={setProgress} onEnd={() => { if (!paused) next(); }} onError={() => setMediaFailed(true)} /> : <Image key={story?.id} source={{ uri }} onLoad={event => { const source = event.nativeEvent.source; if (source?.width && source?.height) setImageRatio(source.width / source.height); setMediaReady(true); }} onError={() => setMediaFailed(true)} resizeMode={sharedNoteId(story?.editorMetadata?.sharedCard) ? "contain" : "cover"} style={StyleSheet.absoluteFill} /> : <Text style={s.caption}>{story?.caption || 'No media available'}</Text>}
+      <LinearGradient pointerEvents="none" colors={['transparent', 'rgba(0,0,0,.55)']} style={s.bottomShade} />{!loading && !error && !mediaFailed ? <View style={s.tapZones} pointerEvents="box-none"><Pressable accessibilityLabel="Previous story" style={s.previousZone} onPressIn={() => { longPress.current = false; setHeld(true); }} onLongPress={() => { longPress.current = true; }} onPressOut={() => setHeld(false)} onPress={() => { if (!longPress.current) previous(); }} /><Pressable accessibilityLabel="Next story" style={s.nextZone} onPressIn={() => { longPress.current = false; setHeld(true); }} onLongPress={() => { longPress.current = true; }} onPressOut={() => setHeld(false)} onPress={() => { if (!longPress.current) next(); }} /></View> : null}
+      {!loading && !error && !mediaFailed && sharedNoteId(story?.editorMetadata?.sharedCard) ? <Pressable accessibilityRole="button" accessibilityLabel="Open shared Wall note" onPress={() => { Keyboard.dismiss(); const card = story!.editorMetadata!.sharedCard!; setNotePost({ id: sharedNoteId(card)!, text: card.originalTranscript || card.title || '', author: { id: '', name: card.authorName || 'Author', avatar: card.authorAvatar } }); }} style={[{ position: 'absolute', zIndex: 3, borderRadius: 18, overflow: 'hidden' }, sharedNoteFrame(story!.editorMetadata!.sharedCard!, mediaSize.width, mediaSize.height, imageRatio), !story?.editorMetadata?.flattened && { backgroundColor: '#0A0D12', borderWidth: 1, borderColor: '#FFFFFF33', padding: 14 }]}>{!story?.editorMetadata?.flattened ? <><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Avatar size={16} user={{ name: story?.editorMetadata?.sharedCard?.authorName, avatar: story?.editorMetadata?.sharedCard?.authorAvatar }} /><Text numberOfLines={1} style={{ color: colors.faint, fontSize: 10 }}>{story?.editorMetadata?.sharedCard?.eyebrow}</Text></View><Text numberOfLines={6} style={{ color: colors.text, fontSize: 14, lineHeight: 21, marginTop: 8 }}>{story?.editorMetadata?.sharedCard?.originalTranscript || story?.editorMetadata?.sharedCard?.title}</Text><Text style={{ color: colors.blue, fontSize: 10, marginTop: 10 }}>{story?.editorMetadata?.sharedCard?.subtitle || 'From the Wall - tap'}</Text></> : null}</Pressable> : null}
+    </View>
+    <View pointerEvents="none" style={s.spacer} />
+    {story?.caption && uri && !story.editorMetadata?.flattened ? <Text numberOfLines={4} style={s.captionSticker}>{story.caption}</Text> : null}
+    {story?.allowSharing && story.audience === 'everyone' && !story.editorMetadata?.sourceStoryId && story.editorMetadata?.mentions?.some(item => item.userId === String(session.user.id || session.user._id)) ? <Pressable style={s.reshare} onPress={() => { setHeld(true); void Linking.openURL(`${WEB_BASE_URL}/stories/${encodeURIComponent(story.id)}?reshare=1`).catch(() => Alert.alert('Could not open story composer')).finally(() => setHeld(false)); }}><Feather name="plus-circle" size={14} color="#fff" /><Text style={s.reshareLabel}>Add to your story</Text></Pressable> : null}
+    {story ? <View style={s.replyRow}>{story.allowReplies !== false ? <TextInput accessibilityLabel="Reply to story" placeholder={`Reply to ${discoverName(person).split(' ')[0]}…`} placeholderTextColor={colors.muted} style={s.reply} value={reply} maxLength={1000} onChangeText={setReply} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} /> : <View style={s.spacer} />}{story.allowReactions !== false ? <StoryHeart key={story.id} reaction={story.viewerReaction} burst={heartBurst} disabled={sending} onPress={() => void send('\u2764\uFE0F')} /> : null}<Pressable accessibilityLabel={reply.trim() ? 'Send reply' : 'Send story to someone'} disabled={sending || (!reply.trim() && story.allowSharing === false)} onPress={() => { if (reply.trim()) void send(); else { Keyboard.dismiss(); setPanel('share'); } }}><Feather name="send" color={colors.text} size={23} /></Pressable></View> : null}
+    {reactionToast ? <View pointerEvents="none" style={{ position: 'absolute', top: 12, alignSelf: 'center', zIndex: 5, borderRadius: 24, backgroundColor: '#1C232D', paddingHorizontal: 18, paddingVertical: 11 }}><Text accessibilityLiveRegion="polite" style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>{reactionToast}</Text></View> : null}
+    {panel && story ? <StoryActions onBusyChange={value => { actionBusy.current = value; }} key={story.id} person={person} story={story} initialMode={panel} bottomInset={insets.bottom} onClose={() => setPanel(null)} onAbout={() => { setPanel(null); onClose(); onProfile(person); }} onMuted={() => { setPanel(null); onMuted?.(discoverId(person)); onClose(); }} /> : null}
+  <WallNoteScreen post={notePost} session={session} onClose={() => setNotePost(null)} updatePost={post => { setNotePost(post); onPostUpdate?.(post); }} onRemove={() => setNotePost(null)} /></KeyboardAvoidingView></View></Modal>;
+}
+const s = StyleSheet.create({
+  spacer: { flex: 1 }, age: { color: 'rgba(255,255,255,.65)', fontWeight: '400' }, topShade: { position: 'absolute', top: 0, left: 0, right: 0, height: 120, zIndex: 1 }, bottomShade: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 220 }, captionSticker: { zIndex: 2, alignSelf: 'center', maxWidth: '85%', color: '#0A0C0F', fontWeight: '700', fontSize: 14, lineHeight: 20, backgroundColor: 'rgba(255,255,255,.94)', borderRadius: 10, paddingVertical: 9, paddingHorizontal: 14, textAlign: 'center', marginBottom: 120, overflow: 'hidden' }, reshare: { zIndex: 2, alignSelf: 'center', flexDirection: 'row', gap: 8, alignItems: 'center', paddingHorizontal: 16, paddingVertical: 11, borderRadius: 24, borderWidth: 1, borderColor: 'rgba(255,255,255,.2)', backgroundColor: 'rgba(10,12,15,.75)', marginBottom: 8 }, reshareLabel: { color: '#fff', fontSize: 12, fontWeight: '700' },
+  sound: { position: 'absolute', bottom: 6, left: 12, padding: 8, borderRadius: 20, backgroundColor: 'rgba(10,12,15,.5)' },
+  safe: { flex: 1, backgroundColor: '#050608' }, flex: { flex: 1, minHeight: 0 }, progressRow: { zIndex: 2, flexShrink: 0, flexDirection: 'row', gap: 3, paddingHorizontal: 10, paddingTop: 8 }, track: { flex: 1, height: 3, backgroundColor: '#444', borderRadius: 2, overflow: 'hidden' }, fill: { backgroundColor: '#fff', height: 3 }, header: { zIndex: 2, flexShrink: 0, flexDirection: 'row', alignItems: 'center', padding: 14, gap: 14 }, person: { flex: 1, flexDirection: 'row', gap: 9, alignItems: 'center' }, name: { color: colors.text, fontWeight: '700', fontSize: 12, flexShrink: 1 }, media: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, zIndex: 0, overflow: 'hidden', justifyContent: 'center', alignItems: 'center' }, tapZones: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 46, flexDirection: 'row' }, previousZone: { width: '30%' }, nextZone: { flex: 1 }, caption: { flexShrink: 0, color: colors.text, textAlign: 'center', padding: 14, lineHeight: 21 }, notice: { alignItems: 'center', padding: 20 }, link: { color: colors.blue, padding: 12 }, replyRow: { zIndex: 2, flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 16, padding: 14 }, reply: { flex: 1, borderWidth: 1, borderColor: 'rgba(255,255,255,.45)', borderRadius: 24, paddingHorizontal: 16, paddingVertical: 12, color: colors.text, fontSize: 13 },
+});

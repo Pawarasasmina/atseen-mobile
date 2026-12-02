@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Animated, Easing, Image, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { resolveMediaUrl } from '../services/api';
 import type { ChatGift } from '../types';
+import type { Gift } from '../services/giftTypes';
 
 const VAULT = new Set(['Eternity', 'Golden Hour', 'Nocturne', 'Crystal City', 'The Universe', 'Iced Out', 'Private Island', 'Wheels Up', 'Flagship', 'Beyond', 'The Imperial']);
 const LEGENDARY = new Set(['Fit Check', 'Off Road', 'The Treasure', 'The Deal', 'Forever', 'Heart of Chrome', 'The Moon', 'The Peak', 'Midnight Moto', 'Your World', 'First Class', 'Full Send', 'Time Creates Legends', 'Showstopper', 'Royalty', 'Night Rider', 'Dark Water', 'Offshore', 'The Crown']);
@@ -9,7 +10,7 @@ const EFFECTS: Record<string, string[]> = { car: ['Night Rider', 'Off Road', 'Fu
 const EFFECT_BY_NAME = Object.fromEntries(Object.entries(EFFECTS).flatMap(([effect, names]) => names.map((name) => [name, effect])));
 const MOTIONS: Record<string, string> = { 'My Star': 'spin', Aura: 'spin', Beyond: 'spin', 'The Universe': 'spin', 'Stay Focused': 'coin', 'The Pearl': 'floaty', Butterflies: 'hover', 'Balloon Friend': 'floaty', 'Make a Wish': 'floaty', 'Moon Chair': 'floaty', 'Little World': 'floaty', 'Beam Me Up': 'hover', 'Take Your Time': 'floaty', 'Soft Spot': 'beat' };
 
-function config(gift: ChatGift) {
+function config(gift: ChatGift | Gift) {
   const presetEffect = EFFECT_BY_NAME[gift.name] || 'none';
   const presetMotion = MOTIONS[gift.name] || (presetEffect === 'heartglass' ? 'beat' : ['car', 'moto'].includes(presetEffect) ? 'rev' : presetEffect === 'boatx' ? 'bob2' : presetEffect === 'fire' ? 'flick' : ['neon', 'volt'].includes(presetEffect) ? 'pulse' : presetEffect === 'drone' ? 'hover' : ['rocketx', 'moon', 'lux'].includes(presetEffect) ? 'floaty' : presetEffect === 'royal' ? 'glowp' : 'sway');
   // Match web: database defaults are ignored until an admin explicitly saves an animation.
@@ -20,7 +21,7 @@ function config(gift: ChatGift) {
 }
 const range = (value: Animated.Value, outputRange: number[] | string[]) => value.interpolate({ inputRange: [0, 1], outputRange: outputRange as never });
 
-export function GiftArt({ celebration = false, loopCelebration = false, gift, style }: { celebration?: boolean; loopCelebration?: boolean; gift: ChatGift; style?: StyleProp<ViewStyle> }) {
+export function GiftArt({ celebration = false, loopCelebration = false, gift, size, style }: { active?: boolean; celebration?: boolean; loopCelebration?: boolean; gift: ChatGift | Gift; shine?: boolean; size?: number; style?: StyleProp<ViewStyle> }) {
   const phase = useRef(new Animated.Value(0)).current;
   const shine = useRef(new Animated.Value(0)).current;
   const item = useMemo(() => config(gift), [gift]);
@@ -45,7 +46,7 @@ export function GiftArt({ celebration = false, loopCelebration = false, gift, st
   };
   const tier = item.tier === 'SMALL' ? [{ scale: range(phase, [.72, 1]) }, { translateY: range(phase, [24, 0]) }] : item.tier === 'MID' ? [{ scale: range(phase, [.3, 1.04]) }, { rotate: range(phase, ['-8deg', '0deg']) }] : [{ scale: range(phase, [.18, 1]) }, { translateY: range(phase, [90, 0]) }];
   const transform = celebration ? (send[item.objectEffect] || tier) : (idle[item.idleMotion] || idle.hover);
-  return <View style={[s.root, style]}>
+  return <View style={[s.root, size ? { width: size, height: size } : null, style]}>
     {item.showHalo ? <Animated.View style={[s.halo, { opacity: range(phase, [celebration ? .05 : .12, celebration ? .58 : .3]), transform: [{ scale: range(phase, [.7, 1.2]) }] }]} /> : null}
     {celebration && item.tier !== 'SMALL' ? <><Animated.View style={[s.ring, { opacity: range(phase, [.7, 0]), transform: [{ scale: range(phase, [.25, 1.5]) }] }]} /><Animated.View style={[s.ring, { opacity: range(phase, [.55, 0]), transform: [{ scale: range(phase, [.12, 1.15]) }] }]} /></> : null}
     <Animated.View style={[s.fill, { transform: transform as never }]}><Image resizeMode="contain" source={{ uri: resolveMediaUrl(item.imageUrl || '') }} style={[s.image, { transform: [{ translateX: positionX }, { translateY: positionY }, { scale: displayScale }] }]} />{item.showShine ? <Animated.View pointerEvents="none" style={[s.shine, { opacity: shine, transform: [{ translateX: range(shine, [-120, 120]) }, { rotate: '16deg' }] }]} /> : null}</Animated.View>
