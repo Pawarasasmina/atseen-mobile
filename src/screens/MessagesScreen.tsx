@@ -219,7 +219,7 @@ function MessageRow({ conversation, onArchive, onOpen }: { conversation: Convers
   </Pressable>;
 }
 
-function ChatModal({ conversation, onClose, onRefresh, session }: { conversation: Conversation | null; onClose: () => void; onRefresh: () => void; session: Session }) {
+export function ChatModal({ conversation, onClose, onRefresh, session }: { conversation: Conversation | null; onClose: () => void; onRefresh: () => void; session: Session }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [selectedSeen, setSelectedSeen] = useState<string | null>(null);
   useEffect(() => setSelectedSeen(null), [conversation?.id]);

@@ -1,10 +1,12 @@
+import { hydrateProfileStatuses } from '../utils/profileStatus';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, DeviceEventEmitter, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, AppState, DeviceEventEmitter, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle, Path } from 'react-native-svg';
 import * as Clipboard from 'expo-clipboard';
+import { ProfileStatusBadge } from './ProfileStatusBadge';
 import { Avatar } from './Avatar';
 import { api, WEB_BASE_URL } from '../services/api';
 import { colors } from '../theme';
@@ -30,7 +32,7 @@ export function ShareSheet({ accessToken, item, visible, onClose }: { accessToke
     if (!visible) return;
     let alive = true; setLoading(true); setNotice('');
     const timer = setTimeout(async () => {
-      try { const data = await api.listShareRecipients(query, accessToken); if (alive) setPeople(data.people || []); }
+      try { const data = await api.listShareRecipients(query, accessToken); const recipients = data.people || []; if (alive) setPeople(recipients); const hydrated = await hydrateProfileStatuses(recipients, api.getPublicProfile); if (alive) setPeople(hydrated); }
       catch (error) { if (alive) { setPeople([]); setNotice(error instanceof Error ? error.message : 'Could not load recipients.'); } }
       finally { if (alive) setLoading(false); }
     }, query ? 300 : 0);
@@ -41,6 +43,7 @@ export function ShareSheet({ accessToken, item, visible, onClose }: { accessToke
     const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardVisible(false));
     return () => { show.remove(); hide.remove(); };
   }, []);
+  useEffect(() => { const listener = AppState.addEventListener('change', state => { if (state === 'active') setRetry(value => value + 1); }); return () => listener.remove(); }, []);
   const close = () => { if (!locked.current) { Keyboard.dismiss(); onClose(); } };
   const run = async (key: string, action: () => Promise<void>) => {
     if (locked.current) return;
@@ -88,7 +91,7 @@ export function ShareSheet({ accessToken, item, visible, onClose }: { accessToke
             <View style={s.people}>{loading ? <ActivityIndicator color={colors.blue} style={s.loader} /> : (query.trim() ? people : people.slice(0, 8)).map((person) => {
               const chosen = selected.some((entry) => entry.id === person.id);
               return <Pressable accessibilityRole="button" accessibilityLabel={`Send to ${userName(person)}`} accessibilityState={{ selected: chosen, disabled: Boolean(pending) }} disabled={Boolean(pending)} key={person.id} onPress={() => toggle(person)} style={s.person}>
-                <View style={[s.avatarRing, chosen && s.avatarChosen]}><Avatar size={50} user={person} /><View style={[s.badge, chosen && s.badgeChosen]}><Ionicons name={chosen ? 'checkmark' : person.isVerified ? 'checkmark-circle' : person.isCreator || person.role === 'creator' ? 'star' : 'eye-outline'} size={10} color={chosen ? colors.bg : colors.blue} /></View></View>
+                <View style={[s.avatarRing, chosen && s.avatarChosen]}><Avatar size={50} user={person} /><ProfileStatusBadge person={person} />{chosen ? <View style={[s.badge, s.badgeChosen, { top: -3, bottom: undefined }]}><Ionicons name="checkmark" size={10} color={colors.bg} /></View> : null}</View>
                 <Text numberOfLines={1} style={s.personName}>{firstName(userName(person))}</Text>
               </Pressable>;
             })}</View>

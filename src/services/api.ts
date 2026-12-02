@@ -3,6 +3,7 @@ import type { ChapterBlock, Conversation, DirectAccessWindow, DiscoverData, Drea
 export const API_BASE_URL = (process.env.EXPO_PUBLIC_API_BASE_URL || 'http://10.0.2.2:3104/api').replace(/\/$/, '');
 export const WEB_BASE_URL = (process.env.EXPO_PUBLIC_WEB_BASE_URL || 'http://localhost:5173').replace(/\/$/, '');
 export const API_ORIGIN = API_BASE_URL.replace(/\/api$/, '');
+import { monitorApiRequest } from './monitoring';
 
 export const resolveMediaUrl = (value = '') => !value || /^https?:\/\//i.test(value) ? value : `${API_ORIGIN}${value.startsWith('/') ? '' : '/'}${value}`;
 
@@ -22,7 +23,7 @@ export const setSessionUpdater = (handler: ((session: Session | null) => void | 
 export const setUnauthorizedHandler = (handler: (() => void) | null) => { unauthorizedHandler = handler; };
 
 function headersFor(options: RequestInit, accessToken = '') {
-  const headers: Record<string, string> = { Accept: 'application/json', ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) };
+  const headers: Record<string, string> = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) };
   if (!(options.body instanceof FormData)) headers['Content-Type'] = 'application/json';
   return { ...headers, ...(options.headers as Record<string, string> | undefined) };
 }
@@ -40,13 +41,12 @@ function apiErrorMessage(body: unknown, status: number) {
 
 async function refreshAccessToken() {
   if (!refreshPromise) {
-    refreshPromise = fetch(`${API_BASE_URL}/auth/refresh`, { method: 'POST', headers: { Accept: 'application/json' } })
+    refreshPromise = fetch(`${API_BASE_URL}/auth/refresh`, { method: 'POST', credentials: 'include', headers: headersFor({}) })
       .then(async (response) => {
         const body = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(apiErrorMessage(body, response.status));
-        const accessToken = body?.data?.accessToken;
-        if (!accessToken) throw new Error('Session refresh failed.');
-        return accessToken as string;
+        // The shared backend renews HttpOnly cookies and returns an empty body.
+        return (body?.data?.accessToken || '') as string;
       })
       .finally(() => { refreshPromise = null; });
   }
@@ -57,6 +57,7 @@ function uploadResponse(url: string, options: RequestInit, accessToken: string, 
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open(options.method || 'POST', url);
+    xhr.withCredentials = true;
     xhr.timeout = 120000;
     Object.entries(headersFor(options, accessToken)).forEach(([key, value]) => xhr.setRequestHeader(key, value));
     xhr.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.min(99, Math.round(event.loaded / event.total * 100))); };
@@ -67,28 +68,29 @@ function uploadResponse(url: string, options: RequestInit, accessToken: string, 
   });
 }
 
-async function request<T>(path: string, options: RequestInit = {}, explicitAccessToken = '', retry = true, onUploadProgress?: (percent: number) => void): Promise<T> {
+async function request<T>(path: string, options: RequestInit = {}, explicitAccessToken = '', retry = true, onUploadProgress?: (percent: number) => void, nativeStoryUpload = false): Promise<T> {
   const accessToken = explicitAccessToken || accessTokenProvider?.() || '';
   let response: Response;
   try {
-    response = onUploadProgress ? await uploadResponse(`${API_BASE_URL}${path}`, options, accessToken, onUploadProgress) : await fetch(`${API_BASE_URL}${path}`, { ...options, headers: headersFor(options, accessToken) });
-  } catch {
+    response = await monitorApiRequest(path, () => nativeStoryUpload ? import('./storyFileUpload').then(module => module.uploadStoryFile(`${API_BASE_URL}${path}`, options, accessToken)) : onUploadProgress ? uploadResponse(`${API_BASE_URL}${path}`, options, accessToken, onUploadProgress) : fetch(`${API_BASE_URL}${path}`, { ...options, credentials: 'include', headers: headersFor(options, accessToken) }));
+  } catch (cause) {
+    if ((cause as { code?: string })?.code === 'STORY_UPLOAD_FILE') throw cause;
     throw new Error(`Network request failed. Check that the backend is reachable at ${API_BASE_URL}.`);
   }
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
-    if (response.status === 401 && accessToken && retry) {
+    if (response.status === 401 && retry) {
       try {
         const refreshedToken = await refreshAccessToken();
         const me = await request<{ user: Session['user'] }>('/auth/me', {}, refreshedToken, false);
         const session = { accessToken: refreshedToken, user: me.user };
         await sessionUpdater?.(session);
-        return request<T>(path, options, refreshedToken, false, onUploadProgress);
+        return request<T>(path, options, refreshedToken, false, onUploadProgress, nativeStoryUpload);
       } catch {
         unauthorizedHandler?.();
       }
     }
-    throw new Error(apiErrorMessage(body, response.status));
+    throw Object.assign(new Error(apiErrorMessage(body, response.status)), { status: response.status, code: body.code });
   }
   onUploadProgress?.(100);
   return body.data as T;
@@ -103,7 +105,7 @@ function formFrom(values: Record<string, string>) {
 async function syncSessionUser() {
   const me = await request<{ user: Session['user'] }>('/auth/me').catch(() => null);
   const token = accessTokenProvider?.();
-  if (me && token) await sessionUpdater?.({ accessToken: token, user: me.user });
+  if (me) await sessionUpdater?.({ accessToken: token || '', user: me.user });
 }
 
 export type ExperienceDraftPayload = {
@@ -136,19 +138,28 @@ function uploadForm(file: PickedUpload, fields: Record<string, string | number |
 
 export const api = {
   searchDefaults: () => request<import('./searchTypes').SearchDefaults>('/search/defaults'),
+  searchWallNotes: (q: string, cursor = '') => request<import('./searchTypes').SearchResults>(`/search?${new URLSearchParams({ q, cursor, type: 'wall_notes', limit: '30', sort: 'newest' })}`),
   search: (q: string, type: import('./searchTypes').SearchType = 'all', cursor = '') => request<import('./searchTypes').SearchResults>(`/search?q=${encodeURIComponent(q)}&type=${type}&limit=18&sort=relevant${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`),
   updateProfileStatus: async (payload: { status?: string | null; clear?: boolean }) => {
     const result = await request<{ activeStatus: UnifiedProfile['profile']['activeStatus'] }>('/profiles/me/status', { method: 'PATCH', body: JSON.stringify(payload) });
     await syncSessionUser();
     return result;
   },
+  getLegacyNote: (id: string) => request<{ post: WallPost }>(`/wall/${encodeURIComponent(id)}`),
+  getLegacyNoteComments: (id: string) => request<{ comments: { id: string; text: string; author?: import('../types').User }[] }>(`/wall/${encodeURIComponent(id)}/comments`),
   getFeedPost: (id: string) => request<{ post: WallPost }>(`/posts/${encodeURIComponent(id)}`),
+  getWallReactors: (id: string) => request<{ counts: Record<string, number>; total: number; reactions: { id: string; reaction: string; user: User }[] }>(`/posts/${encodeURIComponent(id)}/reactions`),
+  reactToWallComment: (id: string, commentId: string, reaction: string) => request<{ post: WallPost }>(`/posts/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}/reaction`, { method: 'PUT', body: JSON.stringify({ reaction }) }),
+  deleteWallComment: (id: string, commentId: string) => request<{ post: WallPost }>(`/posts/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}`, { method: 'DELETE' }),
+  reportWallComment: (id: string, commentId: string, reason: string) => request<unknown>(`/posts/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}/report`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  repostWallComment: (commentId: string) => request<{ reposted: boolean; repostCount: number }>(`/reposts/cm/${encodeURIComponent(commentId)}`, { method: 'PUT', body: JSON.stringify({ targetModel: 'FeedPost' }) }),
+  sendSharedWallNote: (id: string, recipientIds: string[], text: string) => request<SharedContentResult>('/messages/share', { method: 'POST', body: JSON.stringify({ recipientIds, text: text.trim(), sharedContent: { contentType: 'feed_post', contentId: id } }) }),
   reactToFeedPost: (id: string, reaction: string) => request<{ post: WallPost }>(`/posts/${encodeURIComponent(id)}/reaction`, { method: 'PUT', body: JSON.stringify({ reaction }) }),
   saveFeedPost: (id: string) => request<{ post: WallPost }>(`/posts/${encodeURIComponent(id)}/save`, { method: 'PUT' }),
-  shareFeedPost: (id: string) => request<{ post: WallPost }>(`/posts/${encodeURIComponent(id)}/share`, { method: 'PUT', body: JSON.stringify({ caption: '' }) }),
-  commentOnFeedPost: (id: string, text: string) => request<{ post: WallPost }>(`/posts/${encodeURIComponent(id)}/comments`, { method: 'POST', body: JSON.stringify({ text }) }),
-  voiceCommentOnFeedPost: (id: string, uri: string, waveform: number[], text = '') => {
-    const body = uploadForm({ uri, name: 'wall-comment.m4a', type: 'audio/mp4' }, { text, waveform: JSON.stringify(waveform) }, 'voice');
+  shareFeedPost: (id: string, caption = '') => request<{ post: WallPost }>(`/posts/${encodeURIComponent(id)}/share`, { method: 'PUT', body: JSON.stringify({ caption }) }),
+  commentOnFeedPost: (id: string, text: string, parentCommentId: string | null = null) => request<{ post: WallPost }>(`/posts/${encodeURIComponent(id)}/comments`, { method: 'POST', body: JSON.stringify({ text, parentCommentId }) }),
+  voiceCommentOnFeedPost: (id: string, uri: string, waveform: number[], text = '', parentCommentId: string | null = null) => {
+    const body = uploadForm({ uri, name: 'wall-comment.m4a', type: 'audio/mp4' }, { text, waveform: JSON.stringify(waveform), ...(parentCommentId ? { parentCommentId } : {}) }, 'voice');
     return request<{ post: WallPost }>(`/posts/${encodeURIComponent(id)}/comments`, { method: 'POST', body });
   },
   editFeedPost: (post: WallPost, text: string) => request<{ post: WallPost }>(`/posts/${encodeURIComponent(post.originalPostId || post.id)}`, { method: 'PUT', body: JSON.stringify({ text, context: post.context || '', location: post.location || '', entityRefs: post.entityRefs || [] }) }),
@@ -157,6 +168,9 @@ export const api = {
   getProfileConnections: (type: string, page = 1) => request<{ accounts: User[]; pagination: PageInfo }>(`/profiles/me/connections?type=${encodeURIComponent(type)}&page=${page}&limit=30`),
   getProfileMedia: () => request<{ media: ProfilePhoto[] }>('/profiles/me/media?limit=100'),
   uploadProfileMedia: (file: PickedUpload, onProgress?: (percent: number) => void) => request<{ media: ProfilePhoto }>('/profiles/me/media', { method: 'POST', body: uploadForm(file, {}, 'media') }, '', true, onProgress),
+  removeProfilePhoto: (id: string) => request(`/profiles/me/media/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  getPhotoReactions: (username: string, id: string) => request<import('../types').PhotoReactions>(`/profiles/${encodeURIComponent(username)}/media/${encodeURIComponent(id)}/reactions`),
+  setPhotoReaction: (username: string, id: string, reaction: string | null) => request<import('../types').PhotoReactions>(`/profiles/${encodeURIComponent(username)}/media/${encodeURIComponent(id)}/reaction`, { method: 'PUT', body: JSON.stringify({ reaction }) }),
   updateProfile: async (payload: { displayName: string; username: string; bio: string; email?: string; city?: string; country?: string; preferredLanguage?: string; phoneNumber?: string; whatsapp?: string; socialLinks?: { platform: string; url: string }[] }) => {
     const result = await request<unknown>('/profile/me', { method: 'PATCH', body: JSON.stringify(payload) });
     await syncSessionUser();
@@ -183,11 +197,16 @@ export const api = {
   getSavedPosts: (page = 1) => request<{ items: { id: string; type: string; item: Seen | WallPost }[]; pagination: PageInfo }>(`/saved/posts?page=${page}&limit=30`),
   getUnlockedExperiences: (page = 1) => request<{ items: ExperiencePublication[]; pagination: PageInfo }>(`/saved/experiences?page=${page}&limit=30`),
   saveDream: (payload: Partial<Dream>) => request<{ dream: Dream }>('/dreams/mine', { method: 'PUT', body: JSON.stringify(payload) }),
-  completeDream: (id: string, version?: number) => request<{ dream: Dream }>(`/dreams/mine/${id}/complete`, { method: 'POST', body: JSON.stringify({ version }) }),
-  removeDream: (id: string, version?: number) => request<unknown>(`/dreams/mine/${id}`, { method: 'DELETE', body: JSON.stringify({ version }) }),
+  completeDream: (id: string, version?: number) => request<{ dream: Dream }>(`/dreams/mine/${encodeURIComponent(id)}/complete`, { method: 'POST', body: JSON.stringify({ version }) }),
+  removeDream: (id: string, version?: number) => request<{ dream: Dream }>(`/dreams/mine/${encodeURIComponent(id)}`, { method: 'DELETE', body: JSON.stringify({ version }) }),
+  uploadDreamPhoto: (id: string, file: PickedUpload) => request<{ photo: { url: string } }>(`/dreams/mine/${encodeURIComponent(id)}/photo`, { method: 'POST', body: uploadForm(file, {}, 'photo') }),
+  removeDreamPhoto: (id: string) => request<{ photo: null }>(`/dreams/mine/${encodeURIComponent(id)}/photo`, { method: 'DELETE' }),
   getWorldManagement: (id: string) => request<{ publication: ExperiencePublication; management: { seatStatus: { capacity: number | null; occupiedSeats: number; unlimited: boolean }; subscription: { priceStars: number | null } } }>(`/publications/mine/${id}/world-management`),
   updateDirectAccess: (payload: { enabled: boolean; priceStars: number; callEnabled: boolean; callPriceStars: number; callDurationMinutes: number; callAutoDeclineAway: boolean }) => request<unknown>('/messages/direct-access/settings', { method: 'PUT', body: JSON.stringify(payload) }),
-  login: (email: string, password: string) => request<Session>('/auth/login', { method: 'POST', body: JSON.stringify({ email: email.trim().toLowerCase(), password }) }, '', false),
+  login: async (email: string, password: string): Promise<Session> => {
+    const result = await request<{ user: Session['user']; accessToken?: string }>('/auth/login', { method: 'POST', body: JSON.stringify({ email: email.trim().toLowerCase(), password }) }, '', false);
+    return { user: result.user, accessToken: result.accessToken || '' };
+  },
   me: (accessToken?: string) => request<{ user: Session['user'] }>('/auth/me', {}, accessToken || ''),
   listSeens: (accessToken?: string, tab: 'seen' | 'friends' = 'seen', page = 1) => request<{ items: Seen[]; pagination?: PageInfo }>(`/publications/seen?page=${page}&limit=20&tab=${tab}`, {}, accessToken || ''),
   hideSeen: (id: string, accessToken?: string) => request<unknown>(`/publications/${encodeURIComponent(id)}/hide`, { method: 'POST', body: JSON.stringify({ reason: 'NOT_INTERESTED' }) }, accessToken || ''),
@@ -202,6 +221,7 @@ export const api = {
   addSeenToSeries: (seriesId: string, id: string, accessToken?: string) => request<{ publication: ExperiencePublication }>(`/publications/series/${encodeURIComponent(seriesId)}/seens/${encodeURIComponent(id)}`, { method: 'POST' }, accessToken || ''),
   removeSeenFromSeries: (seriesId: string, id: string, accessToken?: string) => request<{ publication: ExperiencePublication }>(`/publications/series/${encodeURIComponent(seriesId)}/seens/${encodeURIComponent(id)}`, { method: 'DELETE' }, accessToken || ''),
   getSeenActivity: (accessToken?: string) => request<{ items: { id: string; title?: string; description?: string; preview?: string; createdAt?: string; target?: { type?: string; id?: string } }[] }>('/fan/activity?limit=30', {}, accessToken || ''),
+  getProfileActivityCount: () => request<{ unreadCount: number }>('/fan/activity?direction=received&filter=all&limit=1&page=1'),
   getSeen: (id: string, accessToken?: string) => request<{ publication: Seen }>(`/publications/${encodeURIComponent(id)}`, {}, accessToken || ''),
   trackContentView: (id: string, accessToken?: string) => request<{ recorded?: boolean }>('/analytics/events', { method: 'POST', body: JSON.stringify({ entityId: id, entityType: 'seen', eventType: 'CONTENT_VIEW', source: 'seen', sessionId: contentViewSessionId }) }, accessToken || '').catch(() => ({ recorded: false })),
   getSeenPoll: (id: string, chapterId: string, blockId: string, accessToken?: string) => request<SeenPollResult>(`/publications/${encodeURIComponent(id)}/chapters/${encodeURIComponent(chapterId)}/polls/${encodeURIComponent(blockId)}`, {}, accessToken || ''),
@@ -224,7 +244,25 @@ export const api = {
   removeSeenCommentReaction: (id: string, commentId: string, accessToken?: string) => request<{ engagement: Engagement }>(`/publications/${id}/comments/${commentId}/reaction`, { method: 'DELETE', body: JSON.stringify({}) }, accessToken || ''),
   toggleSeenShare: (id: string, shared: boolean, accessToken?: string) => request<{ engagement: Engagement }>(`/publications/${id}/share`, { method: shared ? 'DELETE' : 'PUT', body: JSON.stringify({}) }, accessToken || ''),
   toggleSeenSave: (id: string, accessToken?: string) => request<{ engagement: Engagement }>(`/publications/${id}/save`, { method: 'PUT', body: JSON.stringify({}) }, accessToken || ''),
-  discover: (filter: string, accessToken?: string, cursor = '', search = '') => { const query = new URLSearchParams({ filter, limit: '20' }); if (cursor) query.set('cursor', cursor); if (search.trim()) query.set('search', search.trim()); return request<DiscoverData>(`/discover?${query.toString()}`, {}, accessToken || ''); },
+  discover: async (filter: string, accessToken?: string, options: { topic?: string; cursor?: string; sessionId?: string; refreshToken?: string } = {}) => {
+    const params = new URLSearchParams({ filter, view: 'slides', limit: '20' });
+    Object.entries(options).forEach(([key, value]) => { if (value) params.set(key, value); });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000);
+    try { return await request<DiscoverData>(`/discover?${params}`, { signal: controller.signal }, accessToken || ''); }
+    finally { clearTimeout(timeout); }
+  },
+  discoverStories: (creatorId: string) => request<{ items?: import('../types').DiscoverStory[]; stories?: import('../types').DiscoverStory[] }>(`/stories/creators/${encodeURIComponent(creatorId)}`),
+  hideDiscoverPerson: (creatorId: string) => request<unknown>(`/discover/hidden-creators/${encodeURIComponent(creatorId)}`, { method: 'POST' }),
+  reactDiscoverStory: (id: string, reaction: string) => request<{ reaction: string | null }>(`/stories/${encodeURIComponent(id)}/reactions`, { method: 'POST', body: JSON.stringify({ reaction }) }),
+  replyDiscoverStory: (id: string, body: string) => request<unknown>(`/stories/${encodeURIComponent(id)}/replies`, { method: 'POST', body: JSON.stringify({ body }) }),
+  muteDiscoverStories: (id: string) => request<unknown>(`/stories/${encodeURIComponent(id)}/hide-creator`, { method: 'POST', body: JSON.stringify({ reason: 'HIDDEN_FROM_STORY' }) }),
+  reportDiscoverStory: (id: string, reason = 'OTHER') => request<unknown>(`/stories/${encodeURIComponent(id)}/reports`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  sendSharedStory: (id: string, recipientIds: string[], text: string) => request<SharedContentResult>('/messages/share', { method: 'POST', body: JSON.stringify({ recipientIds, text: text.trim(), sharedContent: { contentType: 'story', contentId: id } }) }),
+  getStoryGifts: (recipientId: string) => request<{ gifts: import('./giftTypes').Gift[]; mostGifted?: import('./giftTypes').Gift[] }>(`/messages/gifts?recipientId=${encodeURIComponent(recipientId)}`),
+  getGiftWallet: () => request<{ wallet: { balance: number } }>('/wallet'),
+  getPublicProfileGifts: (username: string) => request<{ gifts: ProfileGift[]; total?: number }>(`/profiles/${encodeURIComponent(username)}/gifts?limit=20`),
+  sendStoryGift: (recipientId: string, giftId: string, idempotencyKey: string, message: string, visibility: 'EVERYONE' | 'RECIPIENT_ONLY', sourceType: 'STORY' | 'DIRECT' = 'STORY') => request<unknown>(`/messages/conversations/${encodeURIComponent(recipientId)}/gifts`, { method: 'POST', body: JSON.stringify({ giftId, idempotencyKey, disappearAfterSeconds: null, sourceType, message, visibility }) }),
   toggleFollow: (username: string, accessToken?: string) => request<{ relationship: { active?: boolean } }>(`/profiles/${encodeURIComponent(username)}/follow`, { method: 'PUT', body: JSON.stringify({}) }, accessToken || ''),
   reportDiscoverCreator: (userId: string, accessToken?: string) => request<{ reportId: string; status: string }>(`/discover/creators/${encodeURIComponent(userId)}/report`, { method: 'POST', body: JSON.stringify({ reason: 'OTHER' }) }, accessToken || ''),
   hideCreatorStories: (userId: string, accessToken?: string) => request<{ creatorId?: string; hidden?: boolean }>(`/stories/creators/${encodeURIComponent(userId)}/hide`, { method: 'POST', body: JSON.stringify({ reason: 'HIDDEN_FROM_RECOMMENDATION_STORY' }) }, accessToken || ''),
@@ -244,10 +282,12 @@ export const api = {
   transcribeVoice: (file: PickedUpload, accessToken?: string) => request<{ transcript?: string; confidence?: number; detectedLanguage?: string; language?: string; provider?: string }>('/voice/transcribe', { method: 'POST', body: uploadForm(file, {}, 'audio') }, accessToken || ''),
   searchPlaces: (query: string, accessToken?: string) => request<{ suggestions: { id?: string; title?: string; subtitle?: string; type?: string; metadata?: { city?: string; country?: string } }[] }>(`/search/suggestions?q=${encodeURIComponent(query.trim())}`, {}, accessToken || ''),
   submitSeen: (id: string, statusVersion: number, accessToken?: string) => request<{ publication: Seen }>(`/publications/mine/${id}/submit`, { method: 'POST', body: JSON.stringify({ statusVersion }) }, accessToken || ''),
-  createStory: (file: PickedUpload, caption: string, editorMetadata: object, accessToken?: string) => request<{ story: unknown }>('/stories', { method: 'POST', body: uploadForm(file, { caption, mediaType: file.type?.startsWith('video/') ? 'video' : 'image', duration: file.type?.startsWith('video/') ? 15 : 5, audience: 'everyone', allowReactions: true, allowReplies: true, allowSharing: true, editorMetadata: JSON.stringify(editorMetadata) }, 'image') }, accessToken || ''),
+  createStory: (file: PickedUpload, caption: string, editorMetadata: object, accessToken?: string, options: { nativeFileUpload?: boolean; audience?: 'everyone' | 'followers' | 'close_circle' | 'only_me' } = {}) => request<{ story: unknown }>('/stories', { method: 'POST', body: uploadForm(file, { caption, mediaType: file.type?.startsWith('video/') ? 'video' : 'image', duration: file.type?.startsWith('video/') ? 15 : 5, audience: options.audience || 'everyone', allowReactions: true, allowReplies: true, allowSharing: true, editorMetadata: JSON.stringify(editorMetadata) }, 'image') }, accessToken || '', true, undefined, options.nativeFileUpload || false),
   createNote: (text: string, context: string, location: string, file: PickedUpload | null, accessToken?: string) => request<{ post: unknown }>('/wall', { method: 'POST', body: file ? uploadForm(file, { text, context, location, entityRefs: '[]' }, 'image') : formFrom({ text, context, location, entityRefs: '[]' }) }, accessToken || ''),
 
   listWall: (limit = 30, accessToken?: string) => request<{ items: WallPost[] }>(`/wall?limit=${limit}`, {}, accessToken || ''),
+  searchWallLocations: (params: { q?: string; latitude?: string; longitude?: string; language?: string }) => request<{ items: import('../utils/wallLocations').WallPlace[] }>(`/search/locations?${new URLSearchParams(params)}`),
+  getWallNeedCounts: (location: string, accessToken?: string) => request<import('../utils/wall').WallNeedActivity>(`/posts/need-counts?${new URLSearchParams({ scope: location ? 'custom' : 'worldwide', location })}`, {}, accessToken || ''),
   listWallFeed: (query: string, accessToken?: string) => request<{ items: WallPost[]; pagination: PageInfo }>(`/posts?${query}`, {}, accessToken || ''),
   publishWallNote: (body: FormData, key: string, accessToken?: string) => request<{ post: WallPost }>('/posts', { method: 'POST', body, headers: { 'Idempotency-Key': key } }, accessToken || ''),
   getWallView: () => request<{ view: 'feed' | 'grid' }>('/users/me/wall-view'),
@@ -281,9 +321,20 @@ export const api = {
   acceptRequest: (userId: string, accessToken?: string) => request<{ status?: string }>(`/messages/requests/${userId}/accept`, { method: 'POST', body: JSON.stringify({}) }, accessToken || ''),
   declineRequest: (userId: string, accessToken?: string) => request<{ status?: string }>(`/messages/requests/${userId}`, { method: 'DELETE' }, accessToken || ''),
   listDirectAccessWindows: (accessToken?: string) => request<{ windows: DirectAccessWindow[] }>('/messages/direct-access/windows?limit=100', {}, accessToken || ''),
-  getDirectAccessOffer: (creatorId: string, accessToken?: string) => request<{ enabled?: boolean; priceStars?: number; callEnabled?: boolean; callPriceStars?: number; callDurationMinutes?: number; callAutoDeclineAway?: boolean; durationHours?: number; fanMessageLimit?: number; typicalReplyHours?: number | null }>(`/messages/direct-access/offers/${creatorId}`, {}, accessToken || ''),
+  getDirectAccessOffer: (creatorId: string, accessToken?: string) => request<{ enabled?: boolean; priceStars?: number; callEnabled?: boolean; callPriceStars?: number; callDurationMinutes?: number; callAutoDeclineAway?: boolean; durationHours?: number; fanMessageLimit?: number; typicalReplyHours?: number | null; premiumAllowance?: { available?: boolean }; activeWindow?: DirectAccessWindow | null }>(`/messages/direct-access/offers/${creatorId}`, {}, accessToken || ''),
 
   getUnifiedMe: (accessToken?: string) => request<UnifiedProfile>('/profiles/me', {}, accessToken || ''),
+  getPublicProfile: (username: string) => request<import('./publicProfileTypes').PublicProfile>(`/profiles/${encodeURIComponent(username)}?source=discover`),
+  getPublicProfilePhotos: (username: string) => request<{ media: ProfilePhoto[] }>(`/profiles/${encodeURIComponent(username)}/media?limit=100`),
+  getPublicProfileHighlights: (creatorId: string) => request<{ items: import('./publicProfileTypes').ProfileHighlight[] }>(`/stories/creators/${encodeURIComponent(creatorId)}/highlights`),
+  getOwnStoryArchive: () => request<{ items: import('../types').DiscoverStory[] }>('/stories/archive'),
+  createProfileHighlight: (name: string, storyIds: string[], coverStoryId = storyIds[0]) => request<{ highlight: import('./publicProfileTypes').ProfileHighlight }>('/stories/highlights', { method: 'POST', body: JSON.stringify({ name, storyIds, coverStoryId }) }),
+  renameProfileHighlight: (id: string, name: string) => request(`/stories/highlights/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
+  deleteProfileHighlight: (id: string) => request(`/stories/highlights/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  getPublicProfileConnections: (username: string, type: string, page = 1) => request<{ accounts: User[]; pagination: PageInfo }>(`/profiles/${encodeURIComponent(username)}/connections?type=${encodeURIComponent(type)}&page=${page}&limit=30`),
+  signalPublicProfile: (username: string) => request<{ relationship: { active: boolean } }>(`/profiles/${encodeURIComponent(username)}/see-signal`, { method: 'PUT', body: '{}' }),
+  reportPublicProfile: (username: string) => request<unknown>(`/profiles/${encodeURIComponent(username)}/report`, { method: 'POST', body: JSON.stringify({ reason: 'OTHER' }) }),
+  openPublicDirectAccess: (creatorId: string, idempotencyKey: string, source: 'PAID' | 'PREMIUM_INCLUDED' = 'PAID') => request<unknown>(`/messages/direct-access/windows/${encodeURIComponent(creatorId)}`, { method: 'POST', body: JSON.stringify({ idempotencyKey, source, creatorQuestionMessageId: null }) }),
   getOwnViewers: (accessToken?: string) => request<ProfileViewers>('/profiles/me/viewers?limit=30', {}, accessToken || ''),
   getDream: (username: string, accessToken?: string) => request<DreamData>(`/dreams/creator/${encodeURIComponent(username)}`, {}, accessToken || ''),
   listMyExperienceDrafts: (accessToken?: string) => request<{ items: ExperiencePublication[] }>('/publications/mine?kind=EXPERIENCE&status=DRAFT&limit=5', {}, accessToken || ''),

@@ -1,0 +1,88 @@
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
+import { api } from '../services/api';
+import { colors } from '../theme';
+import { popularWallPlaces, wallMapTiles, wallPlaceForValue, worldwide } from '../utils/wallLocations';
+import type { WallPlace } from '../utils/wallLocations';
+
+function MapPreview({ place }: { place: WallPlace }) {
+  const [width, setWidth] = useState(0);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [place.latitude, place.longitude]);
+  const tiles = wallMapTiles(place, width);
+  return <View accessibilityLabel={`Map preview: ${place.name}`} onLayout={event => setWidth(event.nativeEvent.layout.width)} style={s.map}>
+    {!failed ? tiles.map(tile => <Image accessibilityIgnoresInvertColors key={tile.uri} source={{ uri: tile.uri, headers: { 'User-Agent': 'OnlyMe-Mobile/1.0' } }} onError={() => setFailed(true)} style={[s.tile, { left: tile.left, top: tile.top }]} />) : null}
+    {failed || !tiles.length ? <View style={s.mapFallback}><Ionicons name="map-outline" color={colors.faint} size={32} /><Text style={s.hint}>{failed ? 'Map preview unavailable' : 'Select a place to preview the map'}</Text></View> : null}
+    <View pointerEvents="none" style={s.mapMarker}><Text numberOfLines={1} style={s.mapLabel}>{place.name}</Text><View style={s.pulse}><View style={s.pin} /></View></View>
+    <Pressable accessibilityRole="link" accessibilityLabel="OpenStreetMap contributors" onPress={() => Linking.openURL('https://www.openstreetmap.org/copyright')} style={s.credit}><Text style={s.creditText}>© OpenStreetMap</Text></Pressable>
+  </View>;
+}
+
+export function WallLocationSheet({ visible, value, onClose, onSelect }: { visible: boolean; value: string; onClose: () => void; onSelect: (place: WallPlace) => void }) {
+  const [selected, setSelected] = useState<WallPlace>(worldwide);
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<WallPlace[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [current, setCurrent] = useState<WallPlace | null>(null);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const revision = useRef(0);
+  useEffect(() => { if (visible) { setSelected(wallPlaceForValue(value)); setQuery(''); setError(''); } }, [visible, value]);
+  useEffect(() => {
+    const request = ++revision.current;
+    setLocating(false); setError(''); setResults([]); setLoading(false);
+    if (!visible || query.trim().length < 2) return () => { revision.current++; };
+    setLoading(true);
+    const timer = setTimeout(() => {
+      api.searchWallLocations({ q: query.trim(), language: 'en' }).then(data => { if (request === revision.current) setResults(data.items || []); }).catch(reason => { if (request === revision.current) setError(reason instanceof Error ? reason.message : 'Could not search locations.'); }).finally(() => { if (request === revision.current) setLoading(false); });
+    }, 300);
+    return () => { clearTimeout(timer); revision.current++; };
+  }, [visible, query, retry]);
+  const chooseCurrent = async () => {
+    const request = ++revision.current;
+    setLocating(true); setLoading(false); setError('');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (request !== revision.current) return;
+      if (!permission.granted) throw new Error('Location access is off. Allow it in device settings, or search for your area.');
+      const position = await Promise.race([Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Could not find your location. Please try again or search for your area.')), 10000); })]);
+      if (request !== revision.current) return;
+      const data = await api.searchWallLocations({ latitude: String(position.coords.latitude), longitude: String(position.coords.longitude), language: 'en' });
+      if (request !== revision.current) return;
+      if (!data.items?.[0]) throw new Error('Could not identify your area. Please search for a city or district.');
+      setSelected(data.items[0]); setCurrent(data.items[0]);
+    } catch (reason) { if (request === revision.current) setError(reason instanceof Error ? reason.message : 'Could not find your location.'); }
+    finally { if (timer) clearTimeout(timer); if (request === revision.current) setLocating(false); }
+  };
+  const choose = (place: WallPlace) => { revision.current++; setLocating(false); setLoading(false); setError(''); setSelected(place); };
+  const row = (place: WallPlace, icon: keyof typeof Ionicons.glyphMap = 'location-outline') => <Pressable accessibilityRole="button" accessibilityState={{ selected: selected.label === place.label }} key={place.id || place.label} onPress={() => choose(place)} style={s.row}><View style={s.icon}><Ionicons name={icon} color={colors.blue} size={17} /></View><View style={s.rowBody}><Text style={s.rowTitle}>{place.name}</Text><Text style={s.hint}>{place.subtitle}</Text></View>{selected.label === place.label ? <Ionicons name="checkmark" color={colors.blue} size={23} /> : null}</Pressable>;
+  return <Modal transparent animationType="slide" visible={visible} onRequestClose={onClose}><SafeAreaProvider><View style={s.overlay}>
+    <Pressable accessibilityRole="button" accessibilityLabel="Close area picker" onPress={onClose} style={StyleSheet.absoluteFill} />
+    <SafeAreaView edges={['top', 'left', 'right']} style={s.safe}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.keyboard}>
+      <SafeAreaView edges={['bottom']} style={s.sheet}>
+        <View style={s.handle} /><View style={s.header}><Text style={s.title}>Your area</Text><Pressable accessibilityRole="button" accessibilityLabel="Close area picker" onPress={onClose} style={s.close}><Ionicons name="close" size={19} color={colors.muted} /></Pressable></View>
+        <MapPreview place={selected} />
+        <View style={s.search}><Ionicons name="search-outline" size={18} color={colors.faint} /><TextInput accessibilityLabel="Search a city, district or place" placeholder="Search a city, district or place" placeholderTextColor={colors.faint} value={query} onChangeText={setQuery} maxLength={120} style={s.input} autoCorrect={false} />{query ? <Pressable accessibilityLabel="Clear location search" hitSlop={8} onPress={() => setQuery('')}><Ionicons name="close-circle" color={colors.faint} size={18} /></Pressable> : null}</View>
+        <ScrollView keyboardShouldPersistTaps="handled" style={s.list}>
+          {!query.trim() ? <>{row(worldwide, 'globe-outline')}<Pressable accessibilityRole="button" disabled={locating} onPress={chooseCurrent} style={s.row}><View style={s.icon}><Ionicons name="navigate" size={16} color={colors.muted} /></View><View style={s.rowBody}><Text style={s.rowTitle}>{current?.name || 'Current location'}</Text><Text style={s.hint}>{locating ? 'Finding your area…' : current ? 'Current location' : 'Use your device location'}</Text></View>{locating ? <ActivityIndicator color={colors.blue} /> : null}</Pressable><Text style={s.popular}>POPULAR</Text></> : null}
+          {loading ? <ActivityIndicator color={colors.blue} style={s.status} /> : null}
+          {error ? <View style={s.status}><Text style={s.hint}>{error}</Text><Pressable onPress={() => query.trim().length >= 2 ? setRetry(count => count + 1) : chooseCurrent()}><Text style={s.retry}>Retry</Text></Pressable></View> : null}
+          {!loading && !error ? (query.trim().length >= 2 ? results : !query.trim() ? popularWallPlaces : []).map(place => row(place)) : null}
+          {!loading && !error && query.trim().length >= 2 && !results.length ? <Text style={[s.hint, s.status]}>No places found. Try another city or district.</Text> : query.trim().length === 1 ? <Text style={[s.hint, s.status]}>Type at least two characters to search.</Text> : null}
+        </ScrollView>
+        <Pressable accessibilityRole="button" onPress={() => { onSelect(selected); onClose(); }} style={s.done}><Text numberOfLines={1} style={s.doneText}>Done · {selected.name}</Text></Pressable>
+      </SafeAreaView>
+    </KeyboardAvoidingView></SafeAreaView>
+  </View></SafeAreaProvider></Modal>;
+}
+const s = StyleSheet.create({
+  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,.65)', justifyContent: 'flex-end' }, safe: { maxHeight: '88%' }, keyboard: { flexShrink: 1 }, sheet: { flexShrink: 1, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: 20, backgroundColor: '#0D1014', paddingBottom: 16 },
+  handle: { width: 32, height: 4, borderRadius: 3, backgroundColor: 'rgba(255,255,255,.28)', alignSelf: 'center', marginTop: 12, marginBottom: 12 }, header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }, title: { color: colors.text, fontSize: 20, fontWeight: '800', letterSpacing: -.4 }, close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  map: { height: 168, borderRadius: 18, overflow: 'hidden', backgroundColor: '#17212A' }, tile: { position: 'absolute', width: 256, height: 256, opacity: .65 }, mapFallback: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 12, gap: 6 }, mapMarker: { position: 'absolute', top: '28%', alignSelf: 'center', alignItems: 'center', maxWidth: '85%' }, mapLabel: { color: colors.text, backgroundColor: '#0D1014', borderWidth: 1, borderColor: colors.line, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 20, fontSize: 12, fontWeight: '700' }, pulse: { width: 28, height: 28, borderRadius: 14, borderWidth: 2, borderColor: colors.blue, alignItems: 'center', justifyContent: 'center', marginTop: 4, backgroundColor: '#17212A' }, pin: { width: 17, height: 17, borderRadius: 9, backgroundColor: colors.blue }, credit: { position: 'absolute', bottom: 3, right: 5, padding: 3, backgroundColor: '#0D1014' }, creditText: { color: colors.muted, fontSize: 8 },
+  search: { height: 44, borderRadius: 14, backgroundColor: '#1B1E22', flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 13, marginTop: 12 }, input: { flex: 1, color: colors.text, fontSize: 13, paddingVertical: 8 }, list: { flexShrink: 1, minHeight: 72, marginTop: 4 }, row: { minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: 16, borderBottomWidth: 1, borderBottomColor: colors.line, paddingVertical: 11 }, icon: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#1B1E22', alignItems: 'center', justifyContent: 'center' }, rowBody: { flex: 1, gap: 5 }, rowTitle: { color: colors.text, fontWeight: '700', fontSize: 14 }, hint: { color: colors.faint, fontSize: 12, lineHeight: 17 }, popular: { color: colors.faint, fontSize: 11, fontWeight: '700', letterSpacing: 1, marginTop: 16, marginBottom: 3 }, status: { padding: 16 }, retry: { color: colors.blue, paddingVertical: 12 }, done: { minHeight: 46, borderRadius: 14, backgroundColor: colors.blue, alignItems: 'center', justifyContent: 'center', marginTop: 12, marginBottom: 12, paddingHorizontal: 14 }, doneText: { color: '#000', fontSize: 14, fontWeight: '700' },
+});

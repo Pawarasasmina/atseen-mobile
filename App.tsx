@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { monitorScreen } from './src/services/monitoring';
 import { ActivityIndicator, Alert, Linking, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationBar } from 'expo-navigation-bar';
@@ -27,6 +28,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<MainTab>('seen');
   const [createIntent, setCreateIntent] = useState<CreateTarget | null>(null);
   const [messagesTab, setMessagesTab] = useState<'all' | 'direct'>('all');
+  useEffect(() => monitorScreen(restoring ? 'restore' : !session ? 'login' : createIntent === 'experience' ? 'create' : activeTab), [restoring, Boolean(session), createIntent, activeTab]);
 
   useEffect(() => {
     authStorage.read().then(setSession).finally(() => setRestoring(false));
@@ -50,13 +52,13 @@ export default function App() {
   }, [session?.accessToken, session?.user.id, session?.user._id]);
 
   useEffect(() => {
-    if (!session?.accessToken) return;
+    if (!session?.user) return;
     api.me(session.accessToken).then(({ user }) => {
       const refreshed = { ...session, user };
       setSession(refreshed);
       authStorage.write(refreshed);
     }).catch(() => undefined);
-  }, [session?.accessToken]);
+  }, [session?.accessToken, session?.user.id, session?.user._id]);
 
   const navigateToCreate = async (target: CreateTarget) => {
     if (target === 'experience') {

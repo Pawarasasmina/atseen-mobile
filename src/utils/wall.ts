@@ -1,4 +1,6 @@
-import type { WallPost } from '../types';
+import type { User, WallPost } from '../types';
+
+export type WallNeedActivity = { counts: Record<string, number>; topicCounts: Record<string, number>; previews: Record<string, { text: string; author?: User }[]> };
 
 export const wallNeeds = [
   { key: 'right_now', label: 'Right now', value: 'Right Now', icon: 'radio-button-on', field: 'type' },
