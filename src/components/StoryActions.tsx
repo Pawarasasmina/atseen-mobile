@@ -9,9 +9,11 @@ import { discoverName } from '../utils/discoverPresentation';
 import { storyShareLink } from '../utils/storyShare';
 import { colors } from '../theme';
 import type { DiscoverPerson, DiscoverStory } from '../types';
+import { UniversalReportSheet } from './UniversalReportSheet';
 
 export function StoryActions({ person, story, initialMode = 'menu', bottomInset, onClose, onAbout, onMuted, onBusyChange }: { person: DiscoverPerson; story: DiscoverStory; initialMode?: 'menu' | 'share'; bottomInset: number; onClose: () => void; onAbout: () => void; onMuted: () => void; onBusyChange?: (busy: boolean) => void }) {
   const [mode, setMode] = useState<'menu' | 'share' | 'gift'>(initialMode), [busy, setBusy] = useState(false), [notice, setNotice] = useState('');
+  const [reportOpen, setReportOpen] = useState(false);
   const locked = useRef(false);
   const name = discoverName(person).split(' ')[0], url = storyShareLink(WEB_BASE_URL, story.id), sharingAllowed = story.allowSharing !== false;
   const run = async (action: () => Promise<void>) => {
@@ -29,8 +31,8 @@ export function StoryActions({ person, story, initialMode = 'menu', bottomInset,
     {row('link', 'Copy link', () => void run(async () => { await Clipboard.setStringAsync(url); setNotice('Link copied'); }), false, !sharingAllowed)}
     {row('user', 'About this account', onAbout)}
     {row('eye-off', `Mute ${name}’s stories`, () => void run(async () => { await api.muteDiscoverStories(story.id); onMuted(); }))}
-    {row('flag', 'Report', () => void run(async () => { await api.reportDiscoverStory(story.id); setNotice('Report received. Thank you for helping keep @seen safe.'); }), true)}
+    {row('flag', 'Report', () => setReportOpen(true), true)}
     {busy ? <ActivityIndicator style={s.loading} color={colors.blue} /> : null}{notice ? <Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text> : null}
-  </View></View>;
+  </View><UniversalReportSheet visible={reportOpen} title="Report story" onClose={() => setReportOpen(false)} onSubmit={(reason) => api.reportDiscoverStory(story.id, reason)} /></View>;
 }
 const s = StyleSheet.create({ layer: { ...StyleSheet.absoluteFill, zIndex: 20, justifyContent: 'flex-end' }, scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,.5)' }, sheet: { backgroundColor: '#1C232D', borderTopLeftRadius: 26, borderTopRightRadius: 26, maxHeight: '85%', paddingTop: 10, paddingHorizontal: 24 }, handle: { width: 38, height: 4, borderRadius: 2, backgroundColor: '#636A73', alignSelf: 'center', marginBottom: 14 }, row: { minHeight: 49, flexDirection: 'row', alignItems: 'center', gap: 18 }, label: { color: '#fff', fontSize: 14, fontWeight: '600', flex: 1 }, danger: { color: '#FF4B61' }, disabled: { opacity: .4 }, notice: { color: colors.muted, fontSize: 12, textAlign: 'center', paddingVertical: 12, lineHeight: 18 }, loading: { marginVertical: 8 } });

@@ -9,9 +9,11 @@ import { colors } from '../../theme';
 import { compact, relativeTime, userName } from '../../utils/format';
 import type { Session, WallPost } from '../../types';
 import { wallStyles as styles, wallContextLabels as contextLabels } from './WallPresentation';
+import { UniversalReportSheet } from '../UniversalReportSheet';
 
 export function WallPostCard({ onComment, onRemove, onEdit, post, session, updatePost, grid = false, searchPreview = false, detail = false, menuRequest = 0 }: { onComment: (post: WallPost) => void; onRemove: (id: string, authorId?: string) => void; onEdit: (post: WallPost) => void; post: WallPost; session: Session; updatePost: (post: WallPost) => void; grid?: boolean; searchPreview?: boolean; detail?: boolean; menuRequest?: number }) {
   const [busy, setBusy] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [menu, setMenu] = useState<{ title: string; items: { text: string; onPress?: () => void; style?: string }[] } | null>(null);
   const showMenu = (title: string, items: { text: string; onPress?: () => void; style?: string }[]) => setMenu({ title, items });
   const locked = useRef(false);
@@ -25,7 +27,6 @@ export function WallPostCard({ onComment, onRemove, onEdit, post, session, updat
       const result = await api.wallPostAction(id, kind, payload);
       if (result.post) updatePost(result.post);
       if (['hide', 'block-author', 'archive', 'delete'].includes(kind)) onRemove(id, kind === 'block-author' ? String(author?.id || author?._id) : undefined);
-      if (kind === 'report') Alert.alert('Report sent', 'Your report will be reviewed.');
     } catch (error) { Alert.alert('Action failed', error instanceof Error ? error.message : 'Please retry.'); }
     finally { locked.current = false; setBusy(false); }
   };
@@ -38,14 +39,14 @@ export function WallPostCard({ onComment, onRemove, onEdit, post, session, updat
     { text: 'Cancel', style: 'cancel' },
   ] : [
     { text: 'Hide note', onPress: () => action('hide', { reason: 'NOT_USEFUL' }) },
-    { text: 'Report note', onPress: () => showMenu('Report note', ['SPAM', 'FALSE_INFORMATION', 'HARASSMENT', 'HATE', 'NUDITY', 'ILLEGAL_CONTENT', 'COPYRIGHT', 'OTHER'].map(reason => ({ text: reason.toLowerCase(), onPress: () => { action('report', { reason }); } })).concat([{ text: 'Cancel', onPress: () => undefined }])) },
+    { text: 'Report note', onPress: () => setReportOpen(true) },
     { text: 'Block author', style: 'destructive', onPress: () => Alert.alert('Block author?', 'Their posts will be removed from your feed.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Block', style: 'destructive', onPress: () => action('block-author') }]) },
     { text: 'Cancel', style: 'cancel' },
   ]);
 
   useEffect(() => { if (menuRequest) options(); }, [menuRequest]);
   if (grid) return <Pressable accessibilityLabel={`Open note by ${userName(author)}`} onPress={() => onComment(post)} style={styles.gridCard}><View style={styles.gridMedia}>{post.media?.[0] ? <SeenMedia active={false} media={{ ...post.media[0], mediaType: post.media[0].type }} /> : <Text numberOfLines={7} style={styles.gridText}>{post.text}</Text>}</View><Text style={styles.gridPrice}>{post.price != null ? `${post.currency || ''} ${post.price}` : post.postType || post.context || 'Note'}</Text><Text numberOfLines={2} style={styles.gridCaption}>{post.text}</Text><Text numberOfLines={1} style={styles.metaText}>{userName(author)} &#183; {post.location || 'Worldwide'}</Text></Pressable>;
-  return <><Modal transparent animationType="fade" visible={Boolean(menu)} onRequestClose={() => setMenu(null)}><View style={styles.modalBackdrop}><View style={styles.sheet}><Text style={styles.sheetTitle}>{menu?.title}</Text><ScrollView>{menu?.items.map((item, index) => <Pressable key={index} accessibilityRole="button" onPress={() => { setMenu(null); item.onPress?.(); }} style={{ paddingVertical: 16 }}><Text style={{ color: item.style === 'destructive' ? colors.danger : colors.text, fontSize: 15 }}>{item.text}</Text></Pressable>)}</ScrollView><Pressable onPress={() => setMenu(null)}><Text style={styles.searchNotice}>Close</Text></Pressable></View></View></Modal><View style={[styles.postCard, detail && { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 16 }]}>
+  return <><UniversalReportSheet visible={reportOpen} title="Report note" onClose={() => setReportOpen(false)} onSubmit={(reason) => action('report', { reason })} /><Modal transparent animationType="fade" visible={Boolean(menu)} onRequestClose={() => setMenu(null)}><View style={styles.modalBackdrop}><View style={styles.sheet}><Text style={styles.sheetTitle}>{menu?.title}</Text><ScrollView>{menu?.items.map((item, index) => <Pressable key={index} accessibilityRole="button" onPress={() => { setMenu(null); item.onPress?.(); }} style={{ paddingVertical: 16 }}><Text style={{ color: item.style === 'destructive' ? colors.danger : colors.text, fontSize: 15 }}>{item.text}</Text></Pressable>)}</ScrollView><Pressable onPress={() => setMenu(null)}><Text style={styles.searchNotice}>Close</Text></Pressable></View></View></Modal><View style={[styles.postCard, detail && { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 16 }]}>
     {post.sharedBy ? <Text style={styles.sharedLine}>{userName(post.sharedBy)} reposted</Text> : null}
     <View style={styles.postTop}><Avatar size={36} user={author} /><View style={styles.postMeta}><View style={styles.authorLine}><Text numberOfLines={1} style={styles.authorName}>{isMine ? 'You' : author?.username ? <><Text style={{ color: colors.blue }}>@</Text>{author.username}</> : userName(author)}</Text>{author?.verified || author?.isVerified ? <Ionicons color={colors.blue} name="checkmark-circle" size={12} /> : null}</View><Text numberOfLines={1} style={styles.metaText}><Text style={styles.activeText}>{post.postType || contextLabels[post.context || ''] || post.context || 'Note'}</Text>{post.rightNow ? ' \u00b7 now' : ''} &#183; {relativeTime(post.feedCreatedAt || post.createdAt)}{post.location ? ` \u00b7 ${post.location}` : ''}</Text></View>{!detail ? <><Ionicons name="eye-outline" size={12} color={colors.faint} /><Text style={styles.metaText}>{compact(post.viewCount)}</Text><Pressable disabled={busy} accessibilityLabel="Note options" onPress={options} hitSlop={12}><Ionicons color={colors.faint} name="ellipsis-horizontal" size={18} /></Pressable></> : null}</View>
     <View style={[styles.postBody, (searchPreview || detail) && styles.searchPostBody]}><Pressable accessibilityRole="button" accessibilityLabel="Open note" disabled={detail} onPress={() => onComment(post)}>{post.shareCaption ? <Text style={styles.shareCaption}>{post.shareCaption}</Text> : null}<Text style={[styles.postText, searchPreview && styles.searchPostText, detail && { fontSize: 16, lineHeight: 26, marginTop: 18 }]}>{post.text}</Text>{post.price != null ? <Text style={styles.gridPrice}>{post.currency} {post.price}</Text> : null}

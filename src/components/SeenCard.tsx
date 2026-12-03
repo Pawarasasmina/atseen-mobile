@@ -11,6 +11,7 @@ import { SeenAudio, SeenMedia } from './SeenMedia';
 import { SeenPoll } from './SeenPoll';
 import { SeenReactionButton } from './SeenReactionPicker';
 import { SeenOptionsSheet } from './SeenOptionsSheet';
+import { UniversalReportSheet } from './UniversalReportSheet';
 import { ownsSeen } from '../utils/seenMenu';
 import { quickSeenReactions } from '../utils/seenReactions';
 import { hideSeenArrows, showSeenArrows, seenArrowsVisible, subscribeSeenArrows } from '../utils/seenArrowVisibility';
@@ -72,7 +73,8 @@ function SeenCardBody({ accessToken = '', item, viewerId, active = true, onEngag
   const [heights, setHeights] = useState<Record<number, number>>({});
   const [engagement, setEngagement] = useState<Engagement>(item.engagement || {});
   const [sheet, setSheet] = useState<'comments' | 'reactions' | null>(null);
-  const [shareOpen, setShareOpen] = useState(false), [menuOpen, setMenuOpen] = useState(false), [contextOpen, setContextOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false), [menuOpen, setMenuOpen] = useState(false), [contextOpen, setContextOpen] = useState(false), [reportOpen, setReportOpen] = useState(false);
+  const reportAfterContextDismiss = useRef(false);
   const [pending, setPending] = useState(''), [notice, setNotice] = useState('');
   const [repostFeedback, setRepostFeedback] = useState('');
   const engagementRevision = useRef(0);
@@ -169,17 +171,19 @@ function SeenCardBody({ accessToken = '', item, viewerId, active = true, onEngag
       <View style={s.spacer} /><Pressable accessibilityLabel={engagement.viewerSaved ? 'Unsave Seen' : 'Save Seen'} hitSlop={9} disabled={Boolean(pending)} onPress={() => run('save', () => api.toggleSeenSave(id, accessToken))}>{pending === 'save' ? <ActivityIndicator size="small" color={colors.blue} /> : <Ionicons name={engagement.viewerSaved ? 'bookmark' : 'bookmark-outline'} color={engagement.viewerSaved ? colors.blue : colors.muted} size={20} />}</Pressable><Pressable accessibilityLabel="Send Seen" hitSlop={9} onPress={() => setShareOpen(true)} style={s.action}><Ionicons name="paper-plane-outline" color={colors.muted} size={20} />{engagement.privateShareCount ? <Text style={s.stat}>{compact(engagement.privateShareCount)}</Text> : null}</Pressable>
     </View>
     <EngagementSheet accessToken={accessToken} engagement={engagement} id={id} mode={sheet} onClose={() => setSheet(null)} onUpdate={update} /><ShareSheet accessToken={accessToken} item={item} onClose={() => setShareOpen(false)} visible={shareOpen} />
-    <SeenLongPressMenu accessToken={accessToken} engagement={engagement} item={item} own={own} visible={contextOpen} onClose={() => setContextOpen(false)} onEngagement={update} onHide={(creatorId) => { setContextOpen(false); DeviceEventEmitter.emit('seen:removed', { id, creatorId }); onHidden?.(id); }} onMenu={() => { setContextOpen(false); setMenuOpen(true); }} onMoreReactions={() => { setContextOpen(false); setSheet('reactions'); }} onShare={() => { setContextOpen(false); setShareOpen(true); }} />
+    <SeenLongPressMenu accessToken={accessToken} engagement={engagement} item={item} own={own} visible={contextOpen} onClose={() => setContextOpen(false)} onDismiss={() => { if (reportAfterContextDismiss.current) { reportAfterContextDismiss.current = false; setReportOpen(true); } }} onEngagement={update} onHide={(creatorId) => { setContextOpen(false); DeviceEventEmitter.emit('seen:removed', { id, creatorId }); onHidden?.(id); }} onMenu={() => { setContextOpen(false); setMenuOpen(true); }} onMoreReactions={() => { setContextOpen(false); setSheet('reactions'); }} onReport={() => { reportAfterContextDismiss.current = true; setContextOpen(false); setTimeout(() => { if (reportAfterContextDismiss.current) { reportAfterContextDismiss.current = false; setReportOpen(true); } }, 240); }} onShare={() => { setContextOpen(false); setShareOpen(true); }} />
     <SeenOptionsSheet visible={menuOpen} item={item} own={own} accessToken={accessToken} engagement={engagement} onClose={() => setMenuOpen(false)} onShare={() => setShareOpen(true)} onEngagement={update} onChange={(next) => onPublicationChange?.(next)} onRemoved={(creatorId) => { setMenuOpen(false); DeviceEventEmitter.emit('seen:removed', { id, creatorId }); onHidden?.(id); }} />
+    <UniversalReportSheet visible={reportOpen} title="Report seen" onClose={() => setReportOpen(false)} onSubmit={(reason) => api.reportSeen(id, reason, accessToken)} />
   </View>;
 }
 
-function SeenLongPressMenu({ accessToken, engagement, item, own, visible, onClose, onEngagement, onHide, onMenu, onMoreReactions, onShare }: { accessToken: string; engagement: Engagement; item: Seen; own: boolean; visible: boolean; onClose: () => void; onEngagement: (value: Engagement) => void; onHide: (creatorId?: string) => void; onMenu: () => void; onMoreReactions: () => void; onShare: () => void }) {
+function SeenLongPressMenu({ accessToken, engagement, item, own, visible, onClose, onDismiss, onEngagement, onHide, onMenu, onMoreReactions, onReport, onShare }: { accessToken: string; engagement: Engagement; item: Seen; own: boolean; visible: boolean; onClose: () => void; onDismiss: () => void; onEngagement: (value: Engagement) => void; onHide: (creatorId?: string) => void; onMenu: () => void; onMoreReactions: () => void; onReport: () => void; onShare: () => void }) {
   const [pending, setPending] = useState('');
   const id = seenId(item), creator = userName(item.creator).split(' ')[0] || 'creator';
   const act = async (key: string) => {
     if (pending) return;
-    if (['edit', 'pin', 'earlier', 'later', 'insights', 'archive', 'delete', 'report'].includes(key)) return onMenu();
+    if (key === 'report') return onReport();
+    if (['edit', 'pin', 'earlier', 'later', 'insights', 'archive', 'delete'].includes(key)) return onMenu();
     if (key === 'share') return onShare();
     setPending(key);
     try {
@@ -195,7 +199,7 @@ function SeenLongPressMenu({ accessToken, engagement, item, own, visible, onClos
   const ownerRows = [['edit', 'Edit', 'create-outline'], ['pin', item.isPinned ? 'Unpin' : 'Pin to top', 'pin'], ['earlier', 'Move earlier', 'chevron-back'], ['later', 'Move later', 'chevron-forward'], ['insights', 'Insights', 'stats-chart-outline'], ['archive', 'Archive', 'archive-outline'], ['delete', 'Delete', 'trash-outline']];
   const otherRows = [['save', engagement.viewerSaved ? 'Remove from saved' : 'Save', 'bookmark-outline'], ['repost', engagement.viewerShared ? 'Remove repost' : 'Repost', 'repeat-outline'], ['share', 'Share', 'share-outline'], ['hide', 'Not interested', 'ban-outline'], ['mute', `Mute ${creator}`, 'notifications-off-outline'], ['report', 'Report', 'flag-outline']];
   const rows = own ? ownerRows : otherRows;
-  return <Modal animationType="fade" onRequestClose={onClose} transparent visible={visible}><Pressable onPress={onClose} style={s.contextBackdrop}><View style={s.contextBody}>
+  return <Modal animationType="fade" onDismiss={onDismiss} onRequestClose={onClose} transparent visible={visible}><Pressable onPress={onClose} style={s.contextBackdrop}><View style={s.contextBody}>
     {!own ? <View style={s.contextReactions}>{quickSeenReactions.map((reaction) => <Pressable disabled={Boolean(pending)} key={reaction.key} onPress={() => act(`reaction:${reaction.key}`)}><Text style={s.contextEmoji}>{reaction.icon}</Text></Pressable>)}<Pressable disabled={Boolean(pending)} onPress={onMoreReactions} style={s.contextReactionMore}><Ionicons color={colors.muted} name="add" size={22} /></Pressable></View> : null}
     <View style={s.contextPreview}>{item.coverMedia?.secureUrl || item.coverMedia?.url ? <Image source={{ uri: resolveMediaUrl(item.coverMedia.secureUrl || item.coverMedia.url || '') }} style={s.contextCover} /> : <View style={s.contextCover} />}<View style={s.contextCopy}><Text numberOfLines={2} style={s.contextTitle}>{item.title || 'Untitled Seen'}</Text><Text style={s.contextMeta}>{own ? '' : `${userName(item.creator)} · `}{orderedChapters(item).length} chapters</Text></View></View>
     <View style={s.contextRows}>{rows.map(([key, label, icon], index) => <Pressable disabled={Boolean(pending)} key={key} onPress={() => act(key)} style={[s.contextRow, index === rows.length - 1 && s.contextLast]}><Text style={[s.contextLabel, ['delete','report'].includes(key) && s.contextDanger]}>{label}</Text>{pending === key ? <ActivityIndicator color={colors.blue} size="small" /> : <Ionicons color={['delete','report'].includes(key) ? '#F17878' : colors.muted} name={icon as keyof typeof Ionicons.glyphMap} size={17} />}</Pressable>)}</View>

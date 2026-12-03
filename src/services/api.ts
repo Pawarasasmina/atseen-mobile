@@ -425,7 +425,7 @@ export const api = {
   deleteProfileHighlight: (id: string) => request(`/stories/highlights/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   getPublicProfileConnections: (username: string, type: string, page = 1) => request<{ accounts: User[]; pagination: PageInfo }>(`/profiles/${encodeURIComponent(username)}/connections?type=${encodeURIComponent(type)}&page=${page}&limit=30`),
   signalPublicProfile: (username: string) => request<{ relationship: { active: boolean } }>(`/profiles/${encodeURIComponent(username)}/see-signal`, { method: 'PUT', body: '{}' }),
-  reportPublicProfile: (username: string) => request<unknown>(`/profiles/${encodeURIComponent(username)}/report`, { method: 'POST', body: JSON.stringify({ reason: 'OTHER' }) }),
+  reportPublicProfile: (username: string, reason = 'OTHER') => request<unknown>(`/profiles/${encodeURIComponent(username)}/report`, { method: 'POST', body: JSON.stringify({ reason }) }),
   openPublicDirectAccess: (creatorId: string, idempotencyKey: string, source: 'PAID' | 'PREMIUM_INCLUDED' = 'PAID') => request<unknown>(`/messages/direct-access/windows/${encodeURIComponent(creatorId)}`, { method: 'POST', body: JSON.stringify({ idempotencyKey, source, creatorQuestionMessageId: null }) }),
   getOwnViewers: (accessToken?: string) => request<ProfileViewers>('/profiles/me/viewers?limit=30', {}, accessToken || ''),
   getDream: (username: string, accessToken?: string) => request<DreamData>(`/dreams/creator/${encodeURIComponent(username)}`, {}, accessToken || ''),

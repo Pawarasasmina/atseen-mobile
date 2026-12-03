@@ -10,6 +10,7 @@ import { seenId } from '../utils/seenPresentation';
 import { compact, relativeTime } from '../utils/format';
 import { colors } from '../theme';
 import type { Engagement, Seen } from '../types';
+import { UniversalReportSheet } from './UniversalReportSheet';
 
 type Props = { visible: boolean; item: Seen; own: boolean; accessToken: string; engagement: Engagement; onClose: () => void; onShare: () => void; onChange: (item: Seen) => void; onEngagement: (engagement: Engagement) => void; onRemoved: (creatorId?: string) => void };
 type Panel = 'menu' | 'insights' | 'series' | 'report' | 'story';
@@ -26,6 +27,7 @@ export function SeenOptionsSheet({ visible, item, own, accessToken, engagement, 
   const insets = useSafeAreaInsets();
   const [record, setRecord] = useState(item), [panel, setPanel] = useState<Panel>('menu');
   const [pending, setPending] = useState(''), [error, setError] = useState(''), [message, setMessage] = useState(''), [loading, setLoading] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false), [reportOpening, setReportOpening] = useState(false);
   const [series, setSeries] = useState<{ id: string; name: string }[]>([]), [name, setName] = useState(''), [reason, setReason] = useState('');
   const [insights, setInsights] = useState<Awaited<ReturnType<typeof api.getSeenInsights>>['insights'] | null>(null);
   const [retry, setRetry] = useState(0);
@@ -43,7 +45,7 @@ export function SeenOptionsSheet({ visible, item, own, accessToken, engagement, 
   }, [id, accessToken, onChange]);
   useEffect(() => {
     if (!visible) return;
-    let alive = true; setRecord(item); setPanel('menu'); setError(''); setMessage(''); setReason(''); setName('');
+    let alive = true; setRecord(item); setPanel('menu'); setReportOpen(false); setReportOpening(false); setError(''); setMessage(''); setReason(''); setName('');
     if (own) {
       setLoading(true);
       api.getMyPublication(id, accessToken).then(({ publication }) => { if (alive) setRecord((old) => ({ ...old, ...publication })); }).catch((e) => { if (alive) setError(e instanceof Error ? e.message : 'Could not load owner actions.'); }).finally(() => { if (alive) setLoading(false); });
@@ -73,7 +75,8 @@ export function SeenOptionsSheet({ visible, item, own, accessToken, engagement, 
   const act = (key: string) => {
     if (busy.current || loading) return;
     if (key === 'share') { shareAfterDismiss.current = Platform.OS === 'ios'; onClose(); if (Platform.OS !== 'ios') onShare(); return; }
-    if (['story', 'insights', 'series', 'report'].includes(key)) { setError(''); setMessage(''); setPanel(key as Panel); return; }
+    if (key === 'report') { setReportOpening(true); setTimeout(() => setReportOpen(true), 240); return; }
+    if (['story', 'insights', 'series'].includes(key)) { setError(''); setMessage(''); setPanel(key as Panel); return; }
     if (key === 'archive' || key === 'delete') { remove(key); return; }
     if (key === 'block') { Alert.alert(`Block ${record.creator?.name || record.creator?.username || 'creator'}?`, 'Their content will be removed from your feed.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Block', style: 'destructive', onPress: () => run('block', async () => { await api.blockSeenCreator(id, accessToken); onClose(); onRemoved(String(record.creator?.id || record.creator?._id || '')); }) }]); return; }
     run(key, async () => {
@@ -89,7 +92,7 @@ export function SeenOptionsSheet({ visible, item, own, accessToken, engagement, 
   const metadata = ['Seen', `${record.chapters?.length || 0} chapters`, relativeTime(record.publishedAt || record.createdAt), record.series?.name].filter(Boolean).join(' · ');
   const actions = seenMenuActions(record, own, Boolean(engagement.viewerSaved));
   const close = () => { if (!busy.current) onClose(); };
-  return <Modal animationType="slide" transparent visible={visible} onRequestClose={close} onDismiss={() => { if (shareAfterDismiss.current) { shareAfterDismiss.current = false; onShare(); } }} statusBarTranslucent>
+  return <><Modal animationType="slide" transparent visible={visible && !reportOpening} onRequestClose={close} onDismiss={() => { if (shareAfterDismiss.current) { shareAfterDismiss.current = false; onShare(); } if (reportOpening) setReportOpen(true); }} statusBarTranslucent>
     <View style={s.overlay}><Pressable accessibilityLabel="Close Seen options" onPress={close} style={StyleSheet.absoluteFill} /><View accessibilityViewIsModal style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
       <View style={s.handle} />
       <ScrollView bounces={false} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
@@ -106,7 +109,7 @@ export function SeenOptionsSheet({ visible, item, own, accessToken, engagement, 
         {panel === 'insights' && !loading && insights ? <View style={s.section}><Text style={s.subtitle}>{record.title}</Text><Text style={s.total}>{compact(insights.totalViews)}</Text><Text style={s.subtitle}>views · {compact(insights.todayViews)} today</Text><View accessibilityLabel="Views over the last seven days" style={s.chart}>{Array.from({ length: 7 }, (_, index) => { const date = new Date(); date.setDate(date.getDate() - 6 + index); const key = date.toISOString().slice(0, 10); const count = insights.dailyViews?.find((row) => (row._id || row.date) === key)?.value || 0; const max = Math.max(1, ...(insights.dailyViews || []).map((row) => row.value || 0)); return <View key={key} style={s.barColumn}><Text style={s.meta}>{count}</Text><View style={[s.bar, { height: Math.max(4, count / max * 80) }]} /></View>; })}</View><Text style={s.subtitle}>Read to the end: {insights.readToEndPercent == null ? 'Not available' : `${insights.readToEndPercent}%`}</Text><View style={s.metrics}>{[['Reactions', insights.reactions], ['Saves', insights.saves], ['Shares', insights.shares], ['Comments', insights.comments]].map(([label, count]) => <View key={label} style={s.metric}><Text style={s.rowTitle}>{compact(Number(count))}</Text><Text style={s.meta}>{label}</Text></View>)}</View><Text style={s.rowTitle}>Where they came from</Text>{insights.trafficSources?.map((source) => <View key={source.source} style={s.source}><Text style={s.subtitle}>{source.source}</Text><Text style={s.rowTitle}>{source.percent}%</Text></View>)}<Text style={s.meta}>Only you see this</Text></View> : null}
       </ScrollView>
     </View></View>
-  </Modal>;
+  </Modal><UniversalReportSheet visible={visible && reportOpen} title="Report seen" onClose={() => { setReportOpen(false); setReportOpening(false); onClose(); }} onSubmit={(selectedReason) => api.reportSeen(id, selectedReason, accessToken)} /></>;
 }
 const s = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,.65)' }, sheet: { maxHeight: '92%', backgroundColor: '#0C1014', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20 }, handle: { width: 36, height: 4, borderRadius: 3, backgroundColor: 'rgba(255,255,255,.3)', alignSelf: 'center', marginTop: 13, marginBottom: 26 }, title: { color: colors.text, fontWeight: '800', fontSize: 22, lineHeight: 28, letterSpacing: -.5, marginBottom: 12 }, ownerTitle: { fontSize: 13.5, lineHeight: 18, letterSpacing: 0, marginBottom: 2 }, meta: { color: colors.faint, fontSize: 10, lineHeight: 15 }, rows: { marginTop: 10 }, row: { minHeight: 46, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,.06)', flexDirection: 'row', alignItems: 'center', gap: 14 }, icon: { width: 28, alignItems: 'center' }, rowCopy: { flex: 1 }, rowTitle: { color: colors.text, fontSize: 13.5, fontWeight: '600', lineHeight: 20 }, subtitle: { color: colors.faint, fontSize: 12, lineHeight: 18, marginTop: 4 }, danger: { color: '#FF8A8A' }, disabled: { opacity: .55 }, loader: { padding: 16 }, error: { color: colors.danger, fontSize: 12, lineHeight: 18, marginVertical: 10 }, message: { color: colors.blue, fontSize: 12, lineHeight: 18, marginVertical: 10 }, back: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingBottom: 18 }, backText: { color: colors.muted, fontSize: 12 }, section: { paddingVertical: 15, gap: 12 }, primary: { backgroundColor: colors.blue, borderRadius: 99, alignItems: 'center', justifyContent: 'center', minHeight: 46, paddingHorizontal: 18, marginTop: 12 }, primaryText: { color: colors.bg, fontSize: 14, fontWeight: '800' }, chips: { flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginTop: 12 }, chip: { borderWidth: 1, borderColor: colors.line, backgroundColor: 'rgba(255,255,255,.05)', borderRadius: 99, paddingHorizontal: 16, paddingVertical: 10 }, chosen: { borderColor: colors.blue, backgroundColor: 'rgba(156,203,255,.15)' }, newSeries: { flexDirection: 'row', gap: 8 }, input: { flex: 1, borderRadius: 99, borderWidth: 1, borderColor: colors.line, color: colors.text, fontSize: 13, paddingHorizontal: 14, paddingVertical: 10 }, storyImage: { width: '100%', height: 200, borderRadius: 14 }, total: { color: colors.text, fontSize: 50, fontWeight: '800' }, chart: { height: 120, flexDirection: 'row', alignItems: 'flex-end', gap: 12 }, barColumn: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', gap: 5 }, bar: { width: '100%', backgroundColor: colors.blue, borderRadius: 4 }, metrics: { flexDirection: 'row', paddingVertical: 15 }, metric: { flex: 1, alignItems: 'center', gap: 4 }, source: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
