@@ -20,6 +20,7 @@ export function seenMenuActions(item: Seen, own: boolean, saved: boolean) {
     { key: 'delete', icon: 'trash-2', title: 'Delete', subtitle: 'gone for everyone', danger: true },
   ] : [
     { key: 'save', icon: 'bookmark', title: saved ? 'Remove from library' : 'Save to library' },
+    ...(item.allowDownload ? [{ key: 'owner-pdf', icon: 'download', title: 'PDF copy for owners', subtitle: 'Watermarked text and photos' }] : []),
     { key: 'share', icon: 'send', title: 'Share' },
     { key: 'more', icon: 'eye', title: 'Show more like this', subtitle: 'tunes your feed' },
     { key: 'hide', icon: 'eye-off', title: 'Not interested' },

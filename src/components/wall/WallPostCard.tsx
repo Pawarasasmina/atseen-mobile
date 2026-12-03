@@ -38,7 +38,7 @@ export function WallPostCard({ onComment, onRemove, onEdit, post, session, updat
     { text: 'Cancel', style: 'cancel' },
   ] : [
     { text: 'Hide note', onPress: () => action('hide', { reason: 'NOT_USEFUL' }) },
-    { text: 'Report note', onPress: () => showMenu('Report note', ['SPAM', 'SCAM', 'HARASSMENT', 'OTHER'].map(reason => ({ text: reason.toLowerCase(), onPress: () => { action('report', { reason }); } })).concat([{ text: 'Cancel', onPress: () => undefined }])) },
+    { text: 'Report note', onPress: () => showMenu('Report note', ['SPAM', 'FALSE_INFORMATION', 'HARASSMENT', 'HATE', 'NUDITY', 'ILLEGAL_CONTENT', 'COPYRIGHT', 'OTHER'].map(reason => ({ text: reason.toLowerCase(), onPress: () => { action('report', { reason }); } })).concat([{ text: 'Cancel', onPress: () => undefined }])) },
     { text: 'Block author', style: 'destructive', onPress: () => Alert.alert('Block author?', 'Their posts will be removed from your feed.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Block', style: 'destructive', onPress: () => action('block-author') }]) },
     { text: 'Cancel', style: 'cancel' },
   ]);

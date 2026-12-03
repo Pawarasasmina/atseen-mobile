@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { api, resolveMediaUrl, WEB_BASE_URL } from '../services/api';
-import { saveOwnSeenOffline } from '../services/seenOffline';
+import { downloadSeenOwnerPdf, saveOwnSeenOffline } from '../services/seenOffline';
 import { seenMenuActions } from '../utils/seenMenu';
 import { seenId } from '../utils/seenPresentation';
 import { compact, relativeTime } from '../utils/format';
@@ -13,7 +13,7 @@ import type { Engagement, Seen } from '../types';
 
 type Props = { visible: boolean; item: Seen; own: boolean; accessToken: string; engagement: Engagement; onClose: () => void; onShare: () => void; onChange: (item: Seen) => void; onEngagement: (engagement: Engagement) => void; onRemoved: (creatorId?: string) => void };
 type Panel = 'menu' | 'insights' | 'series' | 'report' | 'story';
-const reportReasons = ['SPAM', 'FALSE_INFORMATION', 'HARASSMENT', 'HATE', 'NUDITY', 'VIOLENCE', 'SELF_HARM', 'ILLEGAL_CONTENT', 'COPYRIGHT', 'SCAM', 'IMPERSONATION', 'CHILD_SAFETY', 'OTHER'];
+const reportReasons = ['SPAM', 'FALSE_INFORMATION', 'HARASSMENT', 'HATE', 'NUDITY', 'ILLEGAL_CONTENT', 'COPYRIGHT', 'OTHER'];
 
 function MenuIcon({ icon, color }: { icon: string; color: string }) {
   if (icon === 'map-pin') return <Svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round"><Path d="M12 17v5M5 9l7-7 7 7-2 1v4l2 3H5l2-3v-4z" /></Svg>;
@@ -82,6 +82,7 @@ export function SeenOptionsSheet({ visible, item, own, accessToken, engagement, 
       if (key === 'hide') { await api.hideSeen(id, accessToken); onClose(); onRemoved(); }
       if (key === 'pin') { const result = await api.pinSeen(id, !record.isPinned, version(), accessToken); change(result.publication); setMessage(record.isPinned ? 'Unpinned.' : 'Pinned to profile.'); }
       if (key === 'offline') { await saveOwnSeenOffline(record); setMessage('Offline PDF saved. You can also save a copy to Files from the share sheet.'); }
+      if (key === 'owner-pdf') { await downloadSeenOwnerPdf(id, record.title || 'Seen', accessToken); setMessage('Owner PDF ready.'); }
       if (key === 'edit' || key === 'cover') { editorOpened.current = true; await Linking.openURL(`${WEB_BASE_URL}/studio/seens/${encodeURIComponent(id)}/edit?from=seen${key === 'cover' ? '&focus=cover' : ''}`); onClose(); }
     });
   };

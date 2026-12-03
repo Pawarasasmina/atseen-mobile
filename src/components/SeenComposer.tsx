@@ -14,6 +14,7 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
+  DeviceEventEmitter,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -29,6 +30,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as ImagePicker from "expo-image-picker";
 import {
   AudioModule,
@@ -48,12 +50,14 @@ import { paidSeenChapterError, seenChapterIsPreview, seenChapterVideoLimitSecond
 import { applyRichTextStyle, MUTED_TEXT_COLORS, readRichTextRanges, reconcileRichTextRanges, RICH_TEXT_COLORS, richTextSegments, type RichTextStyle } from "../utils/richText";
 
 type Asset = { uri: string; name: string; type: string; durationSeconds?: number };
+type TagPerson = { id: string; name: string; username?: string; avatarUrl?: string; reason?: string };
 type LocalBlock = Omit<ChapterBlock, "order" | "media"> & {
   order?: number;
   media?: PublicationMedia;
   asset?: Asset;
 };
 type LocalChapter = { id: string; title: string; blocks: LocalBlock[]; isPreview?: boolean; worldBonus?: boolean };
+const composerDisclosure = { captions: true, aiLabel: false, location: "", seriesName: "" };
 export type { SeenPricingMode } from "../utils/seenCreation";
 const uid = (prefix: string) =>
   `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -128,6 +132,7 @@ export function SeenComposer({
     | "location"
     | "audience"
     | "experience"
+    | "captions"
     | null
   >(null);
   const [visibility, setVisibility] = useState<
@@ -142,13 +147,9 @@ export function SeenComposer({
     { id: string; name: string }[]
   >([]);
   const [seriesName, setSeriesName] = useState("");
-  const [taggedPeople, setTaggedPeople] = useState<
-    { id: string; name: string }[]
-  >([]);
+  const [taggedPeople, setTaggedPeople] = useState<TagPerson[]>([]);
   const [peopleQuery, setPeopleQuery] = useState("");
-  const [peopleResults, setPeopleResults] = useState<
-    { id: string; name: string }[]
-  >([]);
+  const [peopleResults, setPeopleResults] = useState<TagPerson[]>([]);
   const [chapters, setChapters] = useState<LocalChapter[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState(false);
@@ -160,6 +161,8 @@ export function SeenComposer({
   const [aiOpen, setAiOpen] = useState(false);
   const [aiSessionId, setAiSessionId] = useState("");
   const maxChapters = seenMaxChapters(pricingMode);
+  useEffect(() => { composerDisclosure.location = experienceLocation; }, [experienceLocation]);
+  useEffect(() => { composerDisclosure.seriesName = series?.name || ""; }, [series]);
 
   useEffect(() => {
     api
@@ -191,6 +194,9 @@ export function SeenComposer({
                     person.name ||
                     person.username ||
                     "Member",
+                  username: person.username || "",
+                  avatarUrl: person.avatarUrl || person.avatar || "",
+                  reason: person.reason || "",
                 })),
               );
           })
@@ -382,7 +388,7 @@ export function SeenComposer({
     try {
       setProgress(draftId ? "Updating draft…" : "Creating draft…");
       const pricing = seenPricing(pricingMode, priceStars);
-      const metadata = { title: title.trim(), summary: summary.trim(), category, visibility, allowDownload, experienceLocation: experienceLocation.trim(), taggedPeople: taggedPeople.map((person) => person.id), seriesId: series?.id || null, ownerWelcomeNote: pricingMode === "ONE_TIME" ? ownerWelcomeNote.trim() : "" };
+      const metadata = { title: title.trim(), summary: summary.trim(), category, visibility, allowDownload, captionsEnabled: composerDisclosure.captions, tags: composerDisclosure.aiLabel ? ["ai-assisted"] : [], experienceLocation: experienceLocation.trim(), taggedPeople: taggedPeople.map((person) => person.id), seriesId: series?.id || null, ownerWelcomeNote: pricingMode === "ONE_TIME" ? ownerWelcomeNote.trim() : "" };
       let id = draftId;
       if (!id) {
         const created = (await api.createSeenDraft({ ...metadata, pricing }, accessToken)).publication;
@@ -458,11 +464,12 @@ export function SeenComposer({
       }
       if (shouldPublish) {
         setProgress("Publishing…");
-        await api.submitSeen(
+        const submitted = await api.submitSeen(
           id,
           requiredVersion(current.statusVersion),
           accessToken,
         );
+        DeviceEventEmitter.emit("seen:published", submitted.publication);
       }
       onPublished();
     } catch (reason) {
@@ -955,7 +962,12 @@ function PaidChaptersStep({ chapters, max, title, onAdd, onBack, onContinue, onE
 }
 
 function SeenReviewStep({ allowDownload, busy, category, chapters, cover, error, ownerWelcomeNote, ownerWelcomeVoice, paid, priceStars, progress, summary, title, visibility, onAddChapter, onBack, onEditAbout, onEditChapter, onOwnerWelcomeNote, onOwnerWelcomeVoice, onPreview, onPriceStars, onPublish, onSave, onSetting, onToggleChapterAccess, onToggleDownload }: { allowDownload: boolean; busy: boolean; category: string; chapters: LocalChapter[]; cover: Asset | null; error: string; ownerWelcomeNote: string; ownerWelcomeVoice: Asset | null; paid: boolean; priceStars: number; progress: string; summary: string; title: string; visibility: string; onAddChapter: () => void; onBack: () => void; onEditAbout: () => void; onEditChapter: (id: string) => void; onOwnerWelcomeNote: (value: string) => void; onOwnerWelcomeVoice: (value: Asset | null) => void; onPreview: () => void; onPriceStars: (value: number) => void; onPublish: () => void; onSave: () => void; onSetting: (value: "category" | "cover" | "series" | "people" | "location" | "audience" | "experience") => void; onToggleChapterAccess: (id: string) => boolean; onToggleDownload: () => void }) {
-  if (paid) return <View style={s.flowScreen}>
+  const [captions, setCaptions] = useState(composerDisclosure.captions);
+  const [aiLabel, setAiLabel] = useState(composerDisclosure.aiLabel);
+  const [disclosureOpen, setDisclosureOpen] = useState(false);
+  const toggleCaptions = () => setCaptions((value) => { composerDisclosure.captions = !value; return !value; });
+  const toggleAiLabel = () => setAiLabel((value) => { composerDisclosure.aiLabel = !value; return !value; });
+  if (paid) return <><View style={s.flowScreen}>
     <FlowHeader onBack={onBack} title="Price & publish" subtitle={title} action={<Pressable onPress={onPreview} style={s.buyerViewPill}><Ionicons color={colors.muted} name="eye" size={12} /><Text style={s.buyerViewText}>Buyer view</Text></Pressable>} />
     <View style={s.paidStepTrack}><View style={[s.paidStepBar, s.paidStepBarOn]} /><View style={[s.paidStepBar, s.paidStepBarOn]} /><View style={[s.paidStepBar, s.paidStepBarOn]} /></View>
     <ScrollView contentContainerStyle={s.paidPublishBody} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -965,20 +977,20 @@ function SeenReviewStep({ allowDownload, busy, category, chapters, cover, error,
       <View style={s.previewExplanation}><Ionicons color="#70D49E" name="eye-outline" size={13} /><Text style={s.previewExplanationText}>Preview chapters are free for everyone — that’s how people decide to unlock the rest.</Text></View>
       <View style={s.prototypePriceCard}><View style={s.pricePresets}>{[90, 190, 290, 490].map((amount) => <Pressable key={amount} onPress={() => onPriceStars(amount)} style={[s.prototypePricePreset, priceStars === amount && s.prototypePricePresetOn]}><CoinAmount color={priceStars === amount ? "#09111A" : colors.muted} size={12} value={amount} /></Pressable>)}</View><View style={s.suggestedRow}><Text style={s.suggestedBadge}>SUGGESTED</Text><Text style={s.suggestedText}>Similar Seens sell best at 190–290</Text></View><View style={s.earningsRow}><View><Text style={s.earningsLabel}>You get from each unlock</Text><Text style={s.earningsValue}>${Math.floor(priceStars / 10)}</Text></View><View><Text style={[s.earningsLabel, { textAlign: "right" }]}>100 owners <Text style={s.earningsTotal}>${Math.floor(priceStars / 10) * 100}</Text></Text><Text style={[s.priceAside, { textAlign: "right" }]}>{priceStars === 190 ? "most chosen price" : "you can change it later"}</Text></View></View></View>
       <View style={s.ownerNote}><Text style={s.label}>NOTE FOR OWNERS</Text><Text style={s.ownerNoteHelp}>Everyone who unlocks gets this — on the “It’s yours” screen and in their chat with you.</Text><TextInput maxLength={220} multiline onChangeText={onOwnerWelcomeNote} placeholder="Welcome them in — where should they start?" placeholderTextColor={colors.faint} style={s.ownerNoteInput} textAlignVertical="top" value={ownerWelcomeNote} /><OwnerVoiceHello asset={ownerWelcomeVoice} onChange={onOwnerWelcomeVoice} /></View>
-      <View style={s.paidPublishSettings}><ComposeSetting icon="pricetag-outline" label="Category" onPress={() => onSetting("category")} value={category || "Choose"} /><ComposeSetting icon="location-outline" label="Location" onPress={() => onSetting("location")} value="Add" /><ComposeSetting icon="download-outline" label="PDF copy for owners" onPress={onToggleDownload} toggle value={allowDownload ? "On" : "Off"} /></View>
+      <View style={s.paidPublishSettings}><ComposeSetting icon="pricetag-outline" label="Category" onPress={() => onSetting("category")} value={category || "Choose"} /><ComposeSetting icon="location-outline" label="Location" onPress={() => onSetting("location")} value={composerDisclosure.location || "Add"} /><ComposeSetting icon="text-outline" label="Captions & AI label" onPress={() => setDisclosureOpen(true)} value={[captions ? "Captions" : "", aiLabel ? "AI label" : ""].filter(Boolean).join(" · ") || "Off"} /><ComposeSetting icon="download-outline" label="PDF copy for owners" onPress={onToggleDownload} toggle value={allowDownload ? "On" : "Off"} /></View>
       {error ? <Text style={s.error}>{error}</Text> : null}{progress ? <Text style={s.progress}>{progress}</Text> : null}
       <Pressable disabled={busy} onPress={onPublish} style={[s.continueButton, busy && s.disabled]}>{busy ? <ActivityIndicator color="#07101A" /> : <Text style={s.continueText}>Publish</Text>}</Pressable>
       <Text style={s.publishFootnote}>Owners keep it forever — new chapters reach them free</Text>
       <Pressable disabled={busy} onPress={onSave} style={s.paidSaveLater}><Text style={s.paidSaveLaterText}>Save for later</Text></Pressable>
     </ScrollView>
-  </View>;
+  </View><DisclosureSettingsSheet aiLabel={aiLabel} captions={captions} visible={disclosureOpen} onClose={() => setDisclosureOpen(false)} onToggleAiLabel={toggleAiLabel} onToggleCaptions={toggleCaptions} /></>;
   return <View style={s.flowScreen}><FlowHeader onBack={onBack} title={paid ? "Price & publish" : "Preview & publish"} subtitle="Seen — a post made of chapters." action={<Pressable disabled={busy} onPress={onSave} style={s.savePill}><Text style={s.savePillText}>Save for later</Text></Pressable>} />
     {paid ? <View style={s.paidStepTrack}><View style={[s.paidStepBar, s.paidStepBarOn]} /><View style={[s.paidStepBar, s.paidStepBarOn]} /><View style={[s.paidStepBar, s.paidStepBarOn]} /></View> : null}
     <ScrollView contentContainerStyle={s.reviewBody} showsVerticalScrollIndicator={false}>
       <Pressable onPress={onEditAbout} style={s.feedPreview}><View style={s.previewByline}><View style={s.avatar}><Text style={s.avatarText}>M</Text></View><Text style={s.handle}>@max</Text><Text style={s.now}>now</Text><Text style={s.feedLabel}>EDIT ›</Text></View><View style={s.previewRow}><View style={s.reviewCover}>{cover?.type.startsWith("image/") ? <Image source={{ uri: cover.uri }} style={StyleSheet.absoluteFill} /> : <LinearGradient colors={["#153D2D", "#0C1714"]} style={StyleSheet.absoluteFill} />}</View><View style={s.feedCopy}><Text style={s.feedTitle}>{title}</Text><Text style={s.feedMeta}>{chapters.length} {chapters.length === 1 ? "chapter" : "chapters"}{paid ? ` · ${priceStars} coins` : ""}</Text>{summary ? <Text numberOfLines={4} style={s.feedSummary}>{summary}</Text> : null}</View></View></Pressable>
       <View style={s.reviewSectionHead}><Text style={s.label}>CHAPTERS</Text><Text style={s.mini}>{chapters.length}/{paid ? 10 : 5} · {paid ? "tap Preview / Locked" : "tap a page to edit"}</Text></View><ScrollView horizontal contentContainerStyle={s.pageStrip} showsHorizontalScrollIndicator={false}>{chapters.map((chapter, index) => <Pressable key={chapter.id} onPress={() => onEditChapter(chapter.id)} style={s.pageCard}><Text style={s.pagePlus}>{String(index + 1).padStart(2, "0")}</Text><Text numberOfLines={3} style={s.pageTitle}>{chapter.title.trim() || `Chapter ${index + 1}`}</Text>{paid ? <Pressable onPress={(event) => { event.stopPropagation(); if (!onToggleChapterAccess(chapter.id)) Alert.alert("Preview required", "A Paid Seen must keep at least one free preview chapter."); }} style={[s.reviewAccessPill, chapter.isPreview && s.reviewAccessPreview]}><Ionicons color={chapter.isPreview ? "#70D49E" : colors.faint} name={chapter.isPreview ? "eye-outline" : "lock-closed-outline"} size={10} /><Text style={[s.reviewAccessText, chapter.isPreview && s.reviewAccessTextPreview]}>{chapter.isPreview ? "Preview" : "Locked"}</Text></Pressable> : null}</Pressable>)}</ScrollView>
       {paid ? <View style={s.priceSummary}><Text style={s.priceTitle}>One-time unlock</Text><Text style={s.priceValue}>◉ {priceStars}</Text><Text style={s.priceHelp}>Preview chapters are free for everyone. Buyers unlock every locked chapter.</Text></View> : null}
-      <View style={s.settingsList}><ComposeSetting icon="pricetag-outline" label="Category" onPress={() => onSetting("category")} value={category || "—"} /><ComposeSetting icon="grid-outline" label="Series" onPress={() => onSetting("series")} value="None" /><ComposeSetting icon="people-outline" label="Tag people" onPress={() => onSetting("people")} value="None" /><ComposeSetting icon="location-outline" label="Location" onPress={() => onSetting("location")} value="Add" /><ComposeSetting icon="globe-outline" label="Audience" onPress={() => onSetting("audience")} value={visibility === "PUBLIC" ? "Everyone" : visibility === "FRIENDS" ? "Friends" : "Selected"} /><ComposeSetting icon="download-outline" label="Allow download" onPress={onToggleDownload} toggle value={allowDownload ? "On" : "Off"} /></View>
+      <View style={s.settingsList}><ComposeSetting icon="pricetag-outline" label="Category" onPress={() => onSetting("category")} value={category || "—"} /><ComposeSetting icon="grid-outline" label="Series" onPress={() => onSetting("series")} value="None" /><ComposeSetting icon="people-outline" label="Tag people" onPress={() => onSetting("people")} value="None" /><ComposeSetting icon="location-outline" label="Location" onPress={() => onSetting("location")} value="Add" /><ComposeSetting icon="globe-outline" label="Audience" onPress={() => onSetting("audience")} value={visibility === "PUBLIC" ? "Everyone" : visibility === "FRIENDS" ? "Friends" : "Selected"} /><ComposeSetting icon="text-outline" label="Captions & AI label" onPress={() => setDisclosureOpen(true)} value={[captions ? "Captions" : "", aiLabel ? "AI label" : ""].filter(Boolean).join(" · ") || "Off"} /><ComposeSetting icon="download-outline" label="PDF copy for owners" onPress={onToggleDownload} toggle value={allowDownload ? "On" : "Off"} /></View>
       {error ? <Text style={s.error}>{error}</Text> : null}{progress ? <Text style={s.progress}>{progress}</Text> : null}
       {paid ? <><View style={s.priceControls}>
         <Text style={s.priceTitle}>Choose your price</Text>
@@ -988,7 +1000,14 @@ function SeenReviewStep({ allowDownload, busy, category, chapters, cover, error,
       </View><View style={s.ownerNote}><Text style={s.label}>NOTE FOR OWNERS</Text><Text style={s.ownerNoteHelp}>Everyone who unlocks gets this on the “It’s yours” screen and in their chat with you.</Text><TextInput maxLength={500} multiline onChangeText={onOwnerWelcomeNote} placeholder="Welcome them in — where should they start?" placeholderTextColor={colors.faint} style={s.ownerNoteInput} textAlignVertical="top" value={ownerWelcomeNote} /><Text style={s.ownerNoteCount}>{ownerWelcomeNote.length}/500</Text></View></> : null}
       <Pressable onPress={onPreview} style={s.secondaryButton}><Text style={s.secondaryText}>Buyer preview</Text></Pressable><Pressable disabled={busy} onPress={onPublish} style={[s.continueButton, busy && s.disabled]}>{busy ? <ActivityIndicator color="#07101A" /> : <Text style={s.continueText}>{paid ? "Submit for review" : "Publish"}</Text>}</Pressable>
     </ScrollView>
+    <DisclosureSettingsSheet aiLabel={aiLabel} captions={captions} visible={disclosureOpen} onClose={() => setDisclosureOpen(false)} onToggleAiLabel={toggleAiLabel} onToggleCaptions={toggleCaptions} />
   </View>;
+}
+
+function DisclosureSettingsSheet({ aiLabel, captions, visible, onClose, onToggleAiLabel, onToggleCaptions }: { aiLabel: boolean; captions: boolean; visible: boolean; onClose: () => void; onToggleAiLabel: () => void; onToggleCaptions: () => void }) {
+  const insets = useSafeAreaInsets();
+  if (!visible) return null;
+  return <Modal animationType="slide" onRequestClose={onClose} transparent visible><View style={s.disclosureOverlay}><Pressable onPress={onClose} style={StyleSheet.absoluteFill} /><View style={s.disclosureSheet}><View style={s.sheetHandle} /><Text style={s.disclosureTitle}>Captions & AI label</Text><Pressable onPress={onToggleCaptions} style={s.disclosureRow}><View style={s.disclosureCopy}><Text style={s.disclosureLabel}>Auto captions</Text><Text style={s.disclosureHelp}>Speech in your videos, in the viewerâ€™s language</Text></View><View style={[s.toggle, captions && s.toggleOn]}><View style={[s.toggleKnob, captions && s.toggleKnobOn]} /></View></Pressable><Pressable onPress={onToggleAiLabel} style={s.disclosureRow}><View style={s.disclosureCopy}><Text style={s.disclosureLabel}>Made with AI</Text><Text style={s.disclosureHelp}>Turn on if photos or video were made or realistically changed with AI</Text></View><View style={[s.toggle, aiLabel && s.toggleOn]}><View style={[s.toggleKnob, aiLabel && s.toggleKnobOn]} /></View></Pressable><Pressable onPress={onClose} style={s.disclosureDone}><Text style={s.disclosureDoneText}>Done</Text></Pressable></View></View></Modal>;
 }
 
 function ComposeSetting({
@@ -1004,11 +1023,12 @@ function ComposeSetting({
   toggle?: boolean;
   value: string;
 }) {
+  const displayValue = label === "Series" && value === "None" ? composerDisclosure.seriesName || value : value;
   return (
     <Pressable onPress={onPress} style={s.composeSetting}>
       <Ionicons color="rgba(255,255,255,.4)" name={icon} size={17} />
       <Text style={s.composeSettingLabel}>{label}</Text>
-      <Text style={s.composeSettingValue}>{value}</Text>
+      <Text numberOfLines={1} style={s.composeSettingValue}>{displayValue}</Text>
       {toggle ? (
         <View style={[s.toggle, value === "On" && s.toggleOn]}>
           <View style={[s.toggleKnob, value === "On" && s.toggleKnobOn]} />
@@ -1027,6 +1047,7 @@ type SettingsSheet =
   | "location"
   | "audience"
   | "experience"
+  | "captions"
   | null;
 function ComposerSettingsSheet(props: {
   accessToken: string;
@@ -1034,8 +1055,8 @@ function ComposerSettingsSheet(props: {
   category: string;
   cover: Asset | null;
   peopleQuery: string;
-  peopleResults: { id: string; name: string }[];
-  selectedPeople: { id: string; name: string }[];
+  peopleResults: TagPerson[];
+  selectedPeople: TagPerson[];
   series: { id: string; name: string } | null;
   seriesItems: { id: string; name: string }[];
   seriesName: string;
@@ -1044,15 +1065,18 @@ function ComposerSettingsSheet(props: {
   visibility: "PUBLIC" | "FRIENDS" | "LINK_ONLY" | "WORLD_MEMBERS";
   onClose: () => void;
   onCover: () => void;
-  onCreateSeries: () => void;
+  onCreateSeries: () => void | Promise<void>;
   onPeopleQuery: (value: string) => void;
   onSelectCategory: (value: string) => void;
   onSelectLocation: (value: string) => void;
-  onSelectPerson: (person: { id: string; name: string }) => void;
+  onSelectPerson: (person: TagPerson) => void;
   onSelectSeries: (series: { id: string; name: string } | null) => void;
   onSeriesName: (value: string) => void;
   onVisibility: (value: "PUBLIC" | "FRIENDS" | "LINK_ONLY" | "WORLD_MEMBERS") => void;
 }) {
+  const insets = useSafeAreaInsets();
+  const [seriesBusy, setSeriesBusy] = useState(false);
+  const [seriesError, setSeriesError] = useState("");
   const {
     categories,
     category,
@@ -1092,7 +1116,7 @@ function ComposerSettingsSheet(props: {
         <Pressable onPress={props.onClose} style={StyleSheet.absoluteFill} />
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : undefined}
-          style={s.settingsSheet}
+          style={[s.settingsSheet, { paddingBottom: Math.max(insets.bottom + 22, 34) }]}
         >
           <View style={s.sheetHandle} />
           <View style={s.settingsSheetHead}>
@@ -1101,6 +1125,7 @@ function ComposerSettingsSheet(props: {
               <Ionicons color={colors.muted} name="close" size={20} />
             </Pressable>
           </View>
+          <ScrollView contentContainerStyle={s.settingsSheetContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           {sheet === "category"
             ? categories.map((item) => (
                 <SheetOption
@@ -1133,21 +1158,19 @@ function ComposerSettingsSheet(props: {
           ) : null}
           {sheet === "series" ? (
             <View>
-              {seriesItems.map((item) => (
-                <SheetOption
-                  active={series?.id === item.id}
-                  key={item.id}
-                  label={item.name}
-                  onPress={() => props.onSelectSeries(item)}
-                />
-              ))}
-              <SheetOption
-                active={!series}
-                label="None"
-                onPress={() => props.onSelectSeries(null)}
-              />
+              <Text style={s.seriesSheetHelp}>One tap — the Seen joins the series</Text>
+              <View style={s.seriesPills}>
+                {seriesItems.map((item) => (
+                  <Pressable accessibilityRole="radio" accessibilityState={{ selected: series?.id === item.id }} key={item.id} onPress={() => props.onSelectSeries(item)} style={[s.seriesPill, series?.id === item.id && s.seriesPillOn]}>
+                    <Text numberOfLines={1} style={s.seriesPillText}>{item.name}</Text>
+                    {series?.id === item.id ? <Ionicons color={colors.blue} name="checkmark" size={17} /> : null}
+                  </Pressable>
+                ))}
+              </View>
+              {!seriesItems.length ? <Text style={s.seriesEmpty}>No series yet. Create your first one below.</Text> : null}
               <View style={s.createSeries}>
                 <TextInput
+                  accessibilityLabel="New series name"
                   maxLength={24}
                   onChangeText={props.onSeriesName}
                   placeholder="New Series name"
@@ -1155,56 +1178,57 @@ function ComposerSettingsSheet(props: {
                   style={s.sheetInput}
                   value={seriesName}
                 />
-                <Pressable onPress={props.onCreateSeries}>
-                  <Text style={s.sheetAction}>Create</Text>
+                <Pressable disabled={seriesBusy || !seriesName.trim()} onPress={async () => { if (!seriesName.trim() || seriesBusy) return; setSeriesBusy(true); setSeriesError(""); try { await props.onCreateSeries(); } catch (reason) { setSeriesError(reason instanceof Error ? reason.message : "Could not create this series."); } finally { setSeriesBusy(false); } }}>
+                  <View style={[s.seriesCreateButton, (seriesBusy || !seriesName.trim()) && s.disabled]}>{seriesBusy ? <ActivityIndicator color="#07101A" size="small" /> : <Ionicons color="#07101A" name="add" size={21} />}</View>
                 </Pressable>
               </View>
+              {seriesError ? <Text style={s.sheetError}>{seriesError}</Text> : null}
+              <Pressable disabled={!series} onPress={() => props.onSelectSeries(null)} style={[s.seriesNone, !series && s.disabled]}><Text style={s.seriesNoneText}>None</Text></Pressable>
             </View>
           ) : null}
           {sheet === "people" ? (
             <View>
+              <Text style={s.peopleHelp}>Up to 5. Theyâ€™re notified, appear on the title page â€” and can always remove themselves.</Text>
               <TextInput
-                autoFocus
                 onChangeText={props.onPeopleQuery}
                 placeholder="Search people"
                 placeholderTextColor={colors.faint}
                 style={s.sheetInput}
                 value={peopleQuery}
               />
-              {peopleResults.map((person) => (
-                <SheetOption
-                  active={selectedPeople.some((item) => item.id === person.id)}
-                  key={person.id}
-                  label={person.name}
-                  onPress={() => props.onSelectPerson(person)}
-                />
-              ))}
+              <ScrollView contentContainerStyle={s.peopleList} keyboardShouldPersistTaps="handled" nestedScrollEnabled showsVerticalScrollIndicator={false} style={s.peopleScroller}>
+                {peopleResults.map((person) => { const active = selectedPeople.some((item) => item.id === person.id); return <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: active, disabled: !active && selectedPeople.length >= 5 }} disabled={!active && selectedPeople.length >= 5} key={person.id} onPress={() => props.onSelectPerson(person)} style={s.personRow}>
+                  <View style={s.personAvatar}>{person.avatarUrl ? <Image source={{ uri: person.avatarUrl }} style={StyleSheet.absoluteFill} /> : <Text style={s.personInitial}>{person.name.slice(0, 1).toUpperCase()}</Text>}</View>
+                  <View style={s.personCopy}><Text numberOfLines={1} style={s.personHandle}>{person.username ? `@${person.username}` : person.name}</Text>{person.reason ? <Text numberOfLines={1} style={s.personReason}>{person.reason === "Following" ? "You follow them" : person.reason}</Text> : null}</View>
+                  {active ? <View style={s.personSelected}><Ionicons color="#07101A" name="checkmark" size={15} /></View> : null}
+                </Pressable>; })}
+              </ScrollView>
               <Pressable onPress={props.onClose} style={s.sheetSave}>
                 <Text style={s.sheetSaveText}>Done</Text>
               </Pressable>
             </View>
           ) : null}
           {sheet === "audience" ? (
-            <View>
-              <SheetOption
+            <View style={s.audienceOptions}>
+              <AudienceOption icon="globe-outline"
                 active={visibility === "PUBLIC"}
-                detail="Visible to everyone"
+                detail=""
                 label="Everyone"
                 onPress={() => props.onVisibility("PUBLIC")}
               />
-              <SheetOption
+              <AudienceOption icon="people-outline"
                 active={visibility === "FRIENDS"}
-                detail="Only mutual friends"
-                label="Friends"
+                detail="Only people who follow you"
+                label="Followers"
                 onPress={() => props.onVisibility("FRIENDS")}
               />
-              <SheetOption
+              <AudienceOption icon="link-outline"
                 active={visibility === "LINK_ONLY"}
                 detail="Hidden from your profile and Seen"
                 label="Anyone with the link"
                 onPress={() => props.onVisibility("LINK_ONLY")}
               />
-              <SheetOption active={visibility === "WORLD_MEMBERS"} detail="Only members of your World" label="World members" onPress={() => props.onVisibility("WORLD_MEMBERS")} />
+              <AudienceOption icon="planet-outline" active={visibility === "WORLD_MEMBERS"} detail="Only people inside your World" label="World members" onPress={() => props.onVisibility("WORLD_MEMBERS")} />
             </View>
           ) : null}
           {sheet === "experience" ? (
@@ -1218,11 +1242,20 @@ function ComposerSettingsSheet(props: {
               </Pressable>
             </View>
           ) : null}
+          </ScrollView>
         </KeyboardAvoidingView>
       </View>
     </Modal>
   );
 }
+function AudienceOption({ active, detail, icon, label, onPress }: { active: boolean; detail: string; icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void }) {
+  return <Pressable accessibilityRole="radio" accessibilityState={{ selected: active }} onPress={onPress} style={s.audienceOption}>
+    <View style={s.audienceIcon}><Ionicons color={active ? colors.blue : colors.faint} name={icon} size={17} /></View>
+    <View style={s.audienceCopy}><Text style={[s.audienceLabel, active && s.audienceLabelOn]}>{label}</Text>{detail ? <Text style={s.audienceDetail}>{detail}</Text> : null}</View>
+    {active ? <Ionicons color={colors.blue} name="checkmark" size={19} /> : null}
+  </Pressable>;
+}
+
 function SheetOption({
   active,
   detail,
@@ -2623,7 +2656,7 @@ const s = StyleSheet.create({
   cancel: { height: 43, alignItems: "center", justifyContent: "center" },
   cancelText: { color: colors.muted, fontSize: 12, fontWeight: "700" },
   settingsSheet: {
-    maxHeight: "82%",
+    maxHeight: "88%",
     borderTopLeftRadius: 18,
     borderTopRightRadius: 18,
     backgroundColor: "#0C0F14",
@@ -2636,6 +2669,24 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
+  settingsSheetContent: { paddingTop: 8, paddingBottom: 30 },
+  audienceOptions: { marginTop: 8, paddingBottom: 10 },
+  audienceOption: { minHeight: 64, flexDirection: "row", alignItems: "center", borderBottomWidth: 1, borderBottomColor: colors.line, gap: 12 },
+  audienceIcon: { width: 28, alignItems: "center", justifyContent: "center" },
+  audienceCopy: { flex: 1 },
+  audienceLabel: { color: "#fff", fontSize: 13, fontWeight: "700" },
+  audienceLabelOn: { color: colors.blue },
+  audienceDetail: { color: colors.faint, fontSize: 11, lineHeight: 16, marginTop: 3 },
+  peopleHelp: { color: colors.muted, fontSize: 12, lineHeight: 19, marginBottom: 12 },
+  peopleScroller: { maxHeight: 330, marginTop: 8 },
+  peopleList: { paddingBottom: 8 },
+  personRow: { minHeight: 61, flexDirection: "row", alignItems: "center", borderBottomWidth: 1, borderBottomColor: colors.line, gap: 12 },
+  personAvatar: { width: 38, height: 38, borderRadius: 19, overflow: "hidden", backgroundColor: colors.surface2, alignItems: "center", justifyContent: "center" },
+  personInitial: { color: colors.blue, fontSize: 13, fontWeight: "800" },
+  personCopy: { flex: 1 },
+  personHandle: { color: "#fff", fontSize: 13, fontWeight: "700" },
+  personReason: { color: colors.faint, fontSize: 11, marginTop: 4 },
+  personSelected: { width: 23, height: 23, borderRadius: 12, backgroundColor: colors.blue, alignItems: "center", justifyContent: "center" },
   sheetOption: {
     minHeight: 54,
     flexDirection: "row",
@@ -2660,6 +2711,15 @@ const s = StyleSheet.create({
     gap: 8,
     marginTop: 14,
   },
+  seriesSheetHelp: { color: colors.faint, fontSize: 12, lineHeight: 18, marginBottom: 14 },
+  seriesPills: { gap: 8 },
+  seriesPill: { minHeight: 46, paddingHorizontal: 15, borderWidth: 1, borderColor: colors.line, borderRadius: 14, backgroundColor: "rgba(255,255,255,.025)", flexDirection: "row", alignItems: "center", gap: 10 },
+  seriesPillOn: { borderColor: colors.blue, backgroundColor: "rgba(156,203,255,.10)" },
+  seriesPillText: { flex: 1, color: "#fff", fontSize: 13, fontWeight: "700" },
+  seriesEmpty: { color: colors.faint, fontSize: 11, lineHeight: 17, paddingVertical: 12 },
+  seriesCreateButton: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.blue, alignItems: "center", justifyContent: "center" },
+  seriesNone: { minHeight: 45, marginTop: 14, alignItems: "center", justifyContent: "center" },
+  seriesNoneText: { color: colors.muted, fontSize: 13, fontWeight: "700" },
   settingsHelp: {
     color: colors.faint,
     fontSize: 11,
@@ -3122,7 +3182,7 @@ const s = StyleSheet.create({
   previewExplanation: { flexDirection: "row", alignItems: "flex-start", gap: 7, marginTop: 10 }, previewExplanationText: { flex: 1, color: colors.muted, fontSize: 10.5, lineHeight: 16 },
   prototypePriceCard: { padding: 15, marginTop: 16, borderWidth: 1, borderColor: colors.line, borderRadius: 18, backgroundColor: "rgba(255,255,255,.03)" }, prototypePricePreset: { flex: 1, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 13, backgroundColor: "rgba(255,255,255,.05)" }, prototypePricePresetOn: { backgroundColor: "#EDEFF3" },
   suggestedRow: { flexDirection: "row", alignItems: "center", gap: 7, marginTop: 10 }, suggestedBadge: { color: colors.blue, fontSize: 8, fontWeight: "900", backgroundColor: "rgba(156,203,255,.1)", paddingHorizontal: 7, paddingVertical: 3, borderRadius: 99 }, suggestedText: { flex: 1, color: colors.muted, fontSize: 10 }, priceAside: { color: colors.faint, fontSize: 9.5, marginTop: 4 },
-  paidPublishSettings: { marginTop: 4, borderTopWidth: 1, borderTopColor: colors.line }, publishFootnote: { color: colors.faint, fontSize: 9.5, textAlign: "center", marginTop: 9 }, paidSaveLater: { minHeight: 40, alignItems: "center", justifyContent: "center", marginTop: 5 }, paidSaveLaterText: { color: colors.muted, fontSize: 10.5, fontWeight: "800" },
+  paidPublishSettings: { marginTop: 4, borderTopWidth: 1, borderTopColor: colors.line }, publishFootnote: { color: colors.faint, fontSize: 9.5, textAlign: "center", marginTop: 9 }, paidSaveLater: { minHeight: 40, alignItems: "center", justifyContent: "center", marginTop: 5 }, paidSaveLaterText: { color: colors.muted, fontSize: 10.5, fontWeight: "800" }, disclosureOverlay: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,.72)" }, disclosureSheet: { backgroundColor: "#0C1015", borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 34 }, disclosureTitle: { color: "#fff", fontSize: 20, lineHeight: 27, fontWeight: "900", marginTop: 13, marginBottom: 8 }, disclosureRow: { minHeight: 82, flexDirection: "row", alignItems: "center", borderBottomWidth: 1, borderBottomColor: colors.line, gap: 16 }, disclosureCopy: { flex: 1 }, disclosureLabel: { color: "#fff", fontSize: 14, fontWeight: "800" }, disclosureHelp: { color: colors.faint, fontSize: 11, lineHeight: 18, marginTop: 4 }, disclosureDone: { minHeight: 48, marginTop: 18, borderRadius: 13, backgroundColor: colors.blue, alignItems: "center", justifyContent: "center" }, disclosureDoneText: { color: "#07101A", fontSize: 15, fontWeight: "900" },
   ownerVoiceAdd: { minHeight: 42, flexDirection: "row", alignItems: "center", gap: 8, marginTop: 5 }, ownerVoiceAddText: { color: colors.blue, fontSize: 12, fontWeight: "800" },
   ownerVoiceRecording: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 12, marginTop: 9, borderRadius: 14, backgroundColor: "rgba(241,120,120,.10)" }, ownerVoiceStop: { width: 10, height: 10, borderRadius: 2, backgroundColor: "#F17878" }, ownerVoiceRecordingText: { color: "#F6A0A0", fontSize: 11, fontWeight: "800" },
   ownerVoicePreview: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, marginTop: 9, borderRadius: 14, backgroundColor: "#121A24" }, ownerVoiceDuration: { color: colors.blue, fontSize: 11, fontWeight: "900" }, ownerVoiceWave: { flex: 1, height: 18, flexDirection: "row", alignItems: "center", gap: 3 }, ownerVoiceBar: { width: 2, borderRadius: 2, backgroundColor: colors.blue }, ownerVoiceRemove: { color: colors.faint, fontSize: 9.5 },

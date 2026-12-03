@@ -508,14 +508,7 @@ const CONVERSATION_REPORT_REASONS: { code: string; label: string }[] = [
   { code: 'COPYRIGHT', label: 'Copyright' },
   { code: 'OTHER', label: 'Other' },
 ];
-const MESSAGE_REPORT_REASONS: { code: string; label: string }[] = [
-  { code: 'SPAM', label: 'Spam' }, { code: 'HARASSMENT', label: 'Harassment or bullying' },
-  { code: 'HATE', label: 'Hate speech' }, { code: 'DEFAMATION', label: 'Defamation or false claims' },
-  { code: 'SEXUAL_CONTENT', label: 'Nudity or sexual content' }, { code: 'VIOLENCE', label: 'Violence or threats' },
-  { code: 'SELF_HARM', label: 'Self-harm' }, { code: 'SCAM', label: 'Scam or fraud' },
-  { code: 'COPYRIGHT', label: 'Copyright or intellectual property' }, { code: 'IMPERSONATION', label: 'Impersonation' },
-  { code: 'CHILD_SAFETY', label: 'Child safety' }, { code: 'OTHER', label: 'Something else' },
-];
+const MESSAGE_REPORT_REASONS = CONVERSATION_REPORT_REASONS;
 
 function ConversationReportSheet({ onClose, onSubmit, reasons = CONVERSATION_REPORT_REASONS, title = 'Report conversation', visible }: { onClose: () => void; onSubmit: (reason: string) => Promise<void>; reasons?: { code: string; label: string }[]; title?: string; visible: boolean }) {
   const [submitting, setSubmitting] = useState(false);

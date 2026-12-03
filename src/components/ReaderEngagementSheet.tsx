@@ -4,8 +4,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { api, resolveMediaUrl } from '../services/api';
 import { colors } from '../theme';
 import type { Engagement, SeenComment } from '../types';
+import { seenReactions } from '../utils/seenReactions';
 
-export const reactions = [
+export const legacyReactions = [
   { key: 'LIKE', label: 'Support', icon: '🤝' },
   { key: 'LOVE', label: 'Love', icon: '❤️' },
   { key: 'FIRE', label: 'Fire', icon: '🔥' },
@@ -22,6 +23,7 @@ export const reactions = [
   { key: 'HUNDRED', label: 'One hundred', icon: '💯' },
   { key: 'SPARKLES', label: 'Sparkles', icon: '✨' },
 ] as const;
+export const reactions = seenReactions;
 
 export function ReactionSummary({ engagement }: { engagement: Engagement }) {
   const keys = (engagement.topReactions?.length ? engagement.topReactions : ['LIKE']).slice(0, 3);
