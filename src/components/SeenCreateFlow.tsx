@@ -4,8 +4,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { colors } from "../theme";
 import { SeenComposer, type SeenPricingMode } from "./SeenComposer";
 
-export function SeenCreateFlow({ accessToken, onClose, onPublished }: { accessToken: string; onClose: () => void; onPublished: () => void }) {
-  const [mode, setMode] = useState<SeenPricingMode | null>(null);
+export function SeenCreateFlow({ accessToken, initialMode = null, onClose, onPublished }: { accessToken: string; initialMode?: SeenPricingMode | null; onClose: () => void; onPublished: () => void }) {
+  const [mode, setMode] = useState<SeenPricingMode | null>(initialMode);
   return <Modal animationType={mode ? "slide" : "fade"} onRequestClose={mode ? () => setMode(null) : onClose} transparent={!mode} visible>
     {mode ? <SeenComposer accessToken={accessToken} pricingMode={mode} onBack={() => setMode(null)} onPublished={onPublished} /> : <View style={s.overlay}>
       <Pressable accessibilityLabel="Close Seen creation" onPress={onClose} style={StyleSheet.absoluteFill} />

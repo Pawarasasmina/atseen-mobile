@@ -16,6 +16,7 @@ import { authStorage } from './src/services/authStorage';
 import { api, WEB_BASE_URL, setAccessTokenProvider, setRefreshTokenProvider, setSessionUpdater, setUnauthorizedHandler } from './src/services/api';
 import type { CreateTarget, MainTab, Session } from './src/types';
 import { CallLifecycle } from './src/components/CallLifecycle';
+import { WorldFlowScreen } from './src/screens/WorldFlowScreen';
 
 const createRoutes: Record<Exclude<CreateTarget, 'note'>, string> = {
   seen: '/create/seen',
@@ -30,6 +31,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<MainTab>('seen');
   const [createIntent, setCreateIntent] = useState<CreateTarget | null>(null);
   const [messagesTab, setMessagesTab] = useState<'all' | 'direct'>('all');
+  const [paidSeenFromWorld, setPaidSeenFromWorld] = useState(false);
   useEffect(() => monitorScreen(restoring ? 'restore' : !session ? 'login' : createIntent === 'experience' ? 'create' : activeTab), [restoring, Boolean(session), createIntent, activeTab]);
 
   useEffect(() => {
@@ -73,6 +75,10 @@ export default function App() {
       setCreateIntent('experience');
       return;
     }
+    if (target === 'world') {
+      setCreateIntent('world');
+      return;
+    }
     if (target === 'note') {
       setCreateIntent('note');
       setActiveTab('wall');
@@ -80,14 +86,6 @@ export default function App() {
     }
     try {
       let path = createRoutes[target];
-      if (target === 'world') {
-        const result = await api.listOwnPublications('WORLD,PREMIUM_WORLD', '', 1);
-        const existing = result.items.find((item) => ['PUBLISHED', 'CHANGES_REQUESTED', 'PENDING_REVIEW', 'REJECTED'].includes(item.status || '')) || result.items.find((item) => item.status === 'DRAFT');
-        if (existing) {
-          const id = encodeURIComponent(String(existing.id || existing._id));
-          path = existing.status === 'DRAFT' ? `/studio/worlds/${id}/edit` : `/world/${id}`;
-        }
-      }
       const url = `${WEB_BASE_URL}${path}`;
       const supported = await Linking.canOpenURL(url);
       if (!supported) throw new Error('This device cannot open the creator flow.');
@@ -106,13 +104,14 @@ export default function App() {
       <StatusBar style="light" />
       <NavigationBar style="dark" />
       {session?.accessToken ? <CallLifecycle session={session}><>
-        {createIntent === 'experience' ? <CreateExperienceScreen session={session} onClose={() => setCreateIntent(null)} onPublished={() => setActiveTab('profile')} />
+        {createIntent === 'world' ? <WorldFlowScreen session={session} onClose={() => setCreateIntent(null)} onCreatePaidSeen={() => { setPaidSeenFromWorld(true); setCreateIntent('seen'); }} onDirectAccess={() => { setCreateIntent(null); setMessagesTab('direct'); setActiveTab('messages'); }} />
+          : createIntent === 'experience' ? <CreateExperienceScreen session={session} onClose={() => setCreateIntent(null)} onPublished={() => setActiveTab('profile')} />
           : activeTab === 'discover' ? <DiscoverScreen session={session} onNavigate={setActiveTab} />
           : activeTab === 'wall' ? <WallScreen createIntent={createIntent} onCreateIntentHandled={() => setCreateIntent(null)} session={session} onNavigate={setActiveTab} />
             : activeTab === 'messages' ? <MessagesScreen initialTab={messagesTab} session={session} onNavigate={(tab) => { setMessagesTab('all'); setActiveTab(tab); }} />
               : activeTab === 'profile' ? <ProfileScreen onLogout={async () => { await authStorage.clear(); setSession(null); }} session={session} onNavigate={setActiveTab} onCreate={navigateToCreate} onDirectAccess={() => { setMessagesTab('direct'); setActiveTab('messages'); }} />
                 : <SeenScreen session={session} onCreate={navigateToCreate} onNavigate={setActiveTab} onLogout={async () => { await authStorage.clear(); setSession(null); }} />}
-        {createIntent === 'seen' ? <SeenCreateFlow accessToken={session.accessToken} onClose={() => setCreateIntent(null)} onPublished={() => { setCreateIntent(null); setActiveTab('profile'); }} /> : null}
+        {createIntent === 'seen' ? <SeenCreateFlow accessToken={session.accessToken} initialMode={paidSeenFromWorld ? 'ONE_TIME' : null} onClose={() => { setPaidSeenFromWorld(false); setCreateIntent(paidSeenFromWorld ? 'world' : null); }} onPublished={() => { const returnToWorld = paidSeenFromWorld; setPaidSeenFromWorld(false); setCreateIntent(returnToWorld ? 'world' : null); setActiveTab('profile'); }} /> : null}
       </></CallLifecycle> : <LoginScreen onAuthenticated={setSession} />}
     </SafeAreaProvider>
   );

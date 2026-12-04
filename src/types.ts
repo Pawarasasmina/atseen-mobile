@@ -59,7 +59,29 @@ export type ExperiencePublication = Seen & {
   status?: string;
   statusVersion?: number;
   draftVersion?: number;
+  ownerWelcomeNote?: string;
+  firstMonthOfferEnabled?: boolean;
+  directAccessIncluded?: boolean;
+  directAccessIncludedReplies?: number;
+  commentsEnabled?: boolean;
+  includedExperienceIds?: string[];
+  worldWelcomeVoiceMedia?: SeenMedia | null;
+  privateCircles?: { id: string; name: string; description?: string; memberCount?: number; talkingNow?: number }[];
+  creatorVisibleFeedback?: string;
 };
+
+export type WorldManagement = {
+  seatStatus: { capacity: number | null; foundingCapacity?: number; occupiedSeats: number; unlimited: boolean; waitingListCount?: number; waitingListAvailable?: boolean; waveSize?: number };
+  subscription: { priceStars: number | null; pricePresets?: number[]; firstMonthOfferEnabled?: boolean; directAccessIncluded?: boolean; directAccessIncludedReplies?: number };
+  directAccess?: { waiting?: number; memberPriority?: boolean; includedReplies?: number };
+  comments?: { enabled?: boolean; count?: number };
+  stories?: { previewLimit?: number; freePreviewCount?: number; items?: SeenChapter[] };
+  includedExperiences?: ExperiencePublication[];
+  moderators?: User[];
+  moderatorLimit?: number;
+  analytics?: { views?: number; residents?: number; owners?: number; comments?: number; shares?: number; todayViews?: number; readToEnd?: number; weekChangePercent?: number; creatorEarningsUsd30d?: number; creatorEarningsStars30d?: number; estimatedRecurringStars?: number; daily?: { date: string; views: number; current?: boolean }[] };
+};
+export type WorldPricing = { currentPrice: number; canChangePrice: boolean; nextPriceChangeAt?: string | null; tiers: { coins: number; available: boolean; locked?: boolean; reason?: string; payout?: { amount: number; currency: string } }[]; copy?: { description?: string; helper?: string } };
 
 export type DiscoverStory = { id: string; mediaUrl?: string; image?: string; thumbnailUrl?: string; mediaType?: string; caption?: string; duration?: number; viewed?: boolean; owner?: User; createdAt?: string; allowReactions?: boolean; allowReplies?: boolean; allowSharing?: boolean; audience?: string; editorMetadata?: { flattened?: boolean; sharedCard?: import('./utils/sharedNoteStory').SharedNoteCard; sourceStoryId?: string; mentions?: { userId?: string }[] }; viewerReaction?: string | null };
 export type DiscoverWorld = { id?: string; title?: string; route?: string; peopleCount?: number; memberCount?: number };
