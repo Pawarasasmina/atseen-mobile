@@ -37,18 +37,19 @@ export function ExperiencePreview({ item, onPress }: { item: ExperiencePublicati
     </View>
   </Pressable>;
 }
-export function ContentTile({ item, series, label, count, onPress, width }: { item?: ExperiencePublication; series?: ProfileSeries; label?: string; count?: number; onPress: () => void; width: number }) {
+export function ContentTile({ item, series, label, count, onPress, width, overlayTitle = false }: { item?: ExperiencePublication; series?: ProfileSeries; label?: string; count?: number; onPress: () => void; width: number; overlayTitle?: boolean }) {
   const title = label || series?.name || item?.title || 'Untitled Seen';
   const chapters = item?.chapterCount ?? item?.chapters?.length;
   const paid = item?.pricing?.mode === 'ONE_TIME';
   return <Pressable accessibilityRole="button" accessibilityLabel={`Open ${title}`} onPress={onPress} style={{ width }}>
     <View style={[s.tile, { width, height: width * 1.25 }]}><ProfilePublicationCover media={profileCoverMedia(series || item)} ownerPublicationId={item?.status === 'DRAFT' ? recordId(item) : undefined} style={StyleSheet.absoluteFill} />
-      {series || label ? <Text style={s.seriesBadge}>{series ? `Series · ${series.seenCount || 0}` : label}</Text> : null}
+      {series || label ? <Text style={s.seriesBadge}>{series ? overlayTitle ? 'SERIES' : `Series · ${series.seenCount || 0}` : label}</Text> : null}
       {item?.isPinned ? <View style={[s.pin, { right: undefined, left: 5 }]}><Ionicons name="pin" color={colors.blue} size={10} /></View> : null}
-      {chapters ? <Text style={[s.countBadge, { top: undefined, bottom: paid ? 28 : 5 }]}>{String(chapters).padStart(2, '0')}</Text> : null}
+      {overlayTitle ? <><LinearGradient pointerEvents="none" colors={['transparent', 'rgba(0,0,0,.85)']} style={{ position: 'absolute', left: 0, right: 0, bottom: paid ? 24 : 0, height: 70 }} /><Text numberOfLines={2} style={{ position: 'absolute', left: 7, right: 7, bottom: paid ? 29 : 8, color: '#fff', fontSize: 11, lineHeight: 13, fontWeight: '700' }}>{title}</Text></> : null}
+      {chapters ? <Text style={[s.countBadge, overlayTitle ? { top: 6, bottom: undefined, right: undefined, left: 6 } : { top: undefined, bottom: paid ? 28 : 5 }]}>{String(chapters).padStart(2, '0')}</Text> : null}
       {count !== undefined ? <Text style={s.countBadge}>{count}</Text> : null}
       {paid ? <View style={s.paidStrip}><Feather name="lock" size={9} color="#09111A" /><Text style={s.paidText}>PAID · {compact(item?.pricing?.starsAmount || 0)}</Text></View> : null}
-    </View><Text numberOfLines={2} style={s.tileTitle}>{title}</Text>
+    </View>{!overlayTitle ? <Text numberOfLines={2} style={s.tileTitle}>{title}</Text> : null}
   </Pressable>;
 }
 

@@ -1,3 +1,4 @@
+import { useScreenActive } from './RetainedTabs';
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
 import { ActivityIndicator, Alert, DeviceEventEmitter, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -65,6 +66,7 @@ export function SeenCard(props: Props) {
 }
 
 function SeenCardBody({ accessToken = '', item, viewerId, active = true, onEngagementChange, onOpen, onHidden, onPublicationChange }: Props) {
+  const screenActive = useScreenActive();
   const id = seenId(item), chapters = orderedChapters(item), title = item.title || 'Untitled Seen';
   const [page, setPage] = useState(0), [width, setWidth] = useState(0);
   const pageRef = useRef(0);
@@ -104,11 +106,11 @@ function SeenCardBody({ accessToken = '', item, viewerId, active = true, onEngag
   }, [repostFeedback]);
   useEffect(() => { setRepostFeedback(''); setNotice(''); }, [id]);
   useEffect(() => {
-    if (!active || !id) return;
+    if (!screenActive || !active || !id) return;
     let alive = true; const revision = engagementRevision.current;
     api.getSeenEngagement(id, accessToken).then((result) => { if (alive && engagementRevision.current === revision && !busy.current) setEngagement(result.engagement); }).catch(() => {});
     return () => { alive = false; };
-  }, [active, id, accessToken]);
+  }, [screenActive, active, id, accessToken]);
   useEffect(() => { pageRef.current = 0; setPage(0); setHeights({}); tracked.current = ''; pager.current?.scrollTo({ x: 0, animated: false }); }, [id]);
   useEffect(() => { if (!active) { pageRef.current = 0; setPage(0); pager.current?.scrollTo({ x: 0, animated: false }); } }, [active]);
   useEffect(() => { pager.current?.scrollTo({ x: width * page, animated: false }); }, [width]);
@@ -152,7 +154,7 @@ function SeenCardBody({ accessToken = '', item, viewerId, active = true, onEngag
       </View>
       {chapters.map((chapter, index) => <View key={chapter.stableChapterId || chapter.id || index} style={[s.page, { width }]} onLayout={(event) => measure(index + 1, event.nativeEvent.layout.height)}>
         <View style={s.chapterKicker}><Text style={s.chapterNumber}>{String(index + 1).padStart(2, '0')}</Text><Text style={s.more}>Chapter {index + 1} of {chapters.length}</Text></View><Text style={s.readerTitle}>{chapter.title || `Chapter ${index + 1}`}</Text><View style={s.accent} />
-        {chapter.locked ? <View style={s.locked}><Ionicons name="lock-closed-outline" size={26} color={colors.blue} /><Text style={s.lockedTitle}>This chapter is locked</Text><Text style={s.paragraph}>Open this Seen to see its access options.</Text><Pressable onPress={() => openLink(`${WEB_BASE_URL}/seen/${id}`)} style={s.next}><Text style={s.linkText}>View access options</Text><Ionicons name="chevron-forward" size={15} color={colors.blue} /></Pressable></View> : (chapter.blocks?.length ? [...chapter.blocks].sort((a, b) => Number(a.order || 0) - Number(b.order || 0)).map((block, i) => <ChapterBlock key={block.id || i} id={id} chapterId={String(chapter.stableChapterId || chapter.id || '')} accessToken={accessToken} block={block} active={active && page === index + 1} />) : <Text style={s.paragraph}>This chapter has no content yet.</Text>)}
+        {chapter.locked ? <View style={s.locked}><Ionicons name="lock-closed-outline" size={26} color={colors.blue} /><Text style={s.lockedTitle}>This chapter is locked</Text><Text style={s.paragraph}>Open this Seen to see its access options.</Text><Pressable onPress={() => openLink(`${WEB_BASE_URL}/seen/${id}`)} style={s.next}><Text style={s.linkText}>View access options</Text><Ionicons name="chevron-forward" size={15} color={colors.blue} /></Pressable></View> : (chapter.blocks?.length ? [...chapter.blocks].sort((a, b) => Number(a.order || 0) - Number(b.order || 0)).map((block, i) => <ChapterBlock key={block.id || i} id={id} chapterId={String(chapter.stableChapterId || chapter.id || '')} accessToken={accessToken} block={block} active={screenActive && active && page === index + 1} />) : <Text style={s.paragraph}>This chapter has no content yet.</Text>)}
         <Pressable accessibilityRole="button" onPress={() => go(index + 1 < chapters.length ? index + 2 : 0)} style={s.next}><Text style={s.nextLabel}>{index + 1 < chapters.length ? 'NEXT' : 'DONE'}</Text><Text numberOfLines={1} style={s.nextTitle}>{index + 1 < chapters.length ? `${String(index + 2).padStart(2, '0')} · ${chapters[index + 1].title || 'Next chapter'}` : 'Back to overview'}</Text><Ionicons name="chevron-forward" size={14} color={colors.faint} /></Pressable>
       </View>)}
     </ScrollView>

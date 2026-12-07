@@ -47,7 +47,10 @@
     "android": "expo run:android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:tabs": "node scripts/test-retained-tabs.cjs",
+    "test:world-circles": "node scripts/test-world-circles.cjs",
+    "test:profile-content": "node scripts/test-profile-content.cjs"
   },
   "private": true
 }

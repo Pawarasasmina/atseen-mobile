@@ -9,9 +9,9 @@ import { PROFILE_AVATAR_MOTION, PROFILE_AVATAR_SIZE, PROFILE_ORBIT_SIZE } from '
 import { storyRecipientBadge } from '../../utils/storyShare';
 import { Avatar } from '../Avatar';
 
-export function ProfileAvatar({ profile, hasStories, worldId, worldTitle, onOpenWorld, onOpenStories, onAddStory }: {
+export function ProfileAvatar({ profile, hasStories, worldId, worldTitle, onOpenWorld, onOpenStories, onAddStory, owner = true, onOpenPhoto }: {
   profile: UnifiedProfile['profile']; hasStories: boolean; worldId?: string; worldTitle?: string;
-  onOpenWorld: () => void; onOpenStories: () => void; onAddStory: () => void;
+  onOpenWorld: () => void; onOpenStories: () => void; onAddStory: () => void; owner?: boolean; onOpenPhoto?: () => void;
 }) {
   const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
@@ -46,12 +46,12 @@ export function ProfileAvatar({ profile, hasStories, worldId, worldTitle, onOpen
   return <View style={s.shell}>
     {worldId ? <View pointerEvents="none" style={s.orbitTrack}><Svg width={PROFILE_ORBIT_SIZE} height={PROFILE_ORBIT_SIZE}><Circle cx={PROFILE_ORBIT_SIZE / 2} cy={PROFILE_ORBIT_SIZE / 2} r={(PROFILE_ORBIT_SIZE - 1) / 2} stroke="rgba(156,203,255,.3)" strokeWidth={1} strokeDasharray="3 3" fill="none" /></Svg></View> : null}
     {hasStories ? <Animated.View pointerEvents="none" style={[s.halo, { opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [.35, .8] }), transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.05] }) }] }]} /> : null}
-    <Animated.View style={{ transform: [{ scale: press }] }}><Pressable accessibilityRole="button" accessibilityLabel={hasStories ? 'View your stories' : 'Add story'} onPress={hasStories ? onOpenStories : onAddStory} onPressIn={() => pressTo(.95)} onPressOut={() => pressTo(1)}>
+    <Animated.View style={{ transform: [{ scale: press }] }}><Pressable accessibilityRole="button" accessibilityLabel={hasStories ? owner ? 'View your stories' : 'View stories' : owner ? 'Add story' : 'View profile photo'} onPress={hasStories ? onOpenStories : owner ? onAddStory : onOpenPhoto} onPressIn={() => pressTo(.95)} onPressOut={() => pressTo(1)}>
       {hasStories || profile.friendInviteRingEarned ? <LinearGradient colors={profile.friendInviteRingEarned ? ['#A88A3D', '#E9CF86', '#D9B864'] : ['#6FA9E8', '#9CCBFF', '#D6EAFF']} start={{ x: 0, y: 1 }} end={{ x: 1, y: 0 }} style={s.gradientRing}><View style={s.ringInset}><Avatar size={70} user={{ ...profile, name: profile.displayName || profile.name }} /></View></LinearGradient> : <View style={s.idleRing}><Avatar size={70} user={{ ...profile, name: profile.displayName || profile.name }} /></View>}
     </Pressable></Animated.View>
     {worldId ? <Animated.View pointerEvents="box-none" style={[s.rotor, { transform: [{ rotate: orbit.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }] }]}><Pressable accessibilityRole="button" accessibilityLabel={`Open ${worldTitle || 'your World'}`} onPress={onOpenWorld} style={s.planetTarget}><View pointerEvents="none" style={s.planetGlow}><Svg width={12} height={12}><Defs><RadialGradient id="avatar-planet" cx="35%" cy="30%" rx="70%" ry="70%"><Stop offset={0} stopColor="#D6EAFF" /><Stop offset={.58} stopColor="#6FA9E8" /><Stop offset={1} stopColor="#24406B" /></RadialGradient></Defs><Circle cx={6} cy={6} r={6} fill="url(#avatar-planet)" /></Svg></View></Pressable></Animated.View> : null}
     {atSeen ? <View accessible accessibilityRole="image" accessibilityLabel="At seen" pointerEvents="none" style={s.nowDot} /> : null}
-    <Pressable accessibilityRole="button" accessibilityLabel="Add story" onPress={onAddStory} hitSlop={7} style={({ pressed }) => [s.addStory, pressed && { transform: [{ scale: 1.06 }] }]}><Feather name="plus" size={12} color="#07101A" /></Pressable>
+    {owner ? <Pressable accessibilityRole="button" accessibilityLabel="Add story" onPress={onAddStory} hitSlop={7} style={({ pressed }) => [s.addStory, pressed && { transform: [{ scale: 1.06 }] }]}><Feather name="plus" size={12} color="#07101A" /></Pressable> : null}
   </View>;
 }
 const s = StyleSheet.create({

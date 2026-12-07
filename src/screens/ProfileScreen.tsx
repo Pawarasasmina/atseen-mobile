@@ -1,3 +1,6 @@
+import { ProfileContentSection } from '../components/profile/ProfileContentSection';
+import { useScreenVisible } from '../components/RetainedTabs';
+import { WorldMembershipsScreen } from './WorldMembershipsScreen';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, DeviceEventEmitter, FlatList, Image, Linking, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,18 +10,16 @@ import { SettingsScreen } from './SettingsScreen';
 import { ProfileShareSheet } from '../components/ProfileShareSheet';
 import { ShareSheet } from '../components/ShareSheet';
 import { ProfileAvatar } from '../components/profile/ProfileAvatar';
-import { profileDraftPreview } from '../utils/profileCover';
 import { profileAvatarWorld } from '../utils/profileAvatar';
 import { BottomNav } from '../components/BottomNav';
 import { CreateMenu } from '../components/CreateMenu';
 import { ScreenState, SkeletonRows } from '../components/ScreenState';
-import { ContentTile, ExperiencePreview, IconButton, ProfileImage, SectionHeading, WorldPreview, WorldCreationEntry, recordId } from '../components/profile/ProfilePrimitives';
+import { ExperiencePreview, IconButton, ProfileImage, SectionHeading, WorldPreview, WorldCreationEntry, recordId } from '../components/profile/ProfilePrimitives';
 import { ConnectionsSheet, ProfileForm, ProfileMediaViewer, ProfileSheet, SheetRow, sheetStyles } from '../components/profile/ProfileSheets';
 import { OwnerDreamSection } from '../components/profile/OwnerDreamSection';
 import { DreamEditor } from '../components/profile/DreamEditor';
 import { ProfilePhotosSection } from '../components/profile/ProfilePhotosSection';
 import { ProfileHighlights } from '../components/profile/ProfileHighlights';
-import { ProfileWallPreview } from '../components/profile/ProfileWall';
 import { ProfileStatusScreen } from './ProfileStatusScreen';
 import { EditProfileScreen } from './EditProfileScreen';
 import { SeenDetailsScreen } from './SeenDetailsScreen';
@@ -28,14 +29,15 @@ import { api, resolveMediaUrl, WEB_BASE_URL } from '../services/api';
 import { colors } from '../theme';
 import { compact } from '../utils/format';
 import { profileGiftPreviews, profileStatusText, visibleProfileSeen } from '../utils/ownProfile';
-import type { CreateTarget, ExperiencePublication, MainTab, PageInfo, ProfileGift, ProfilePhoto, ProfileSeries, Session, UnifiedProfile, DreamData, WallPost } from '../types';
+import type { CreateTarget, ExperiencePublication, MainTab, PageInfo, ProfileGift, ProfilePhoto, Session, UnifiedProfile, DreamData, WallPost } from '../types';
 
 type FormKind = 'edit' | 'status' | 'dream' | 'direct';
 type Collection = 'seens' | 'experiences' | 'drafts' | 'unlocked' | 'archive' | 'saved' | 'link-only';
-type Tile = { key: string; item?: ExperiencePublication; series?: ProfileSeries; label?: string; count?: number; collection?: Collection; wall?: WallPost };
 const publicGridSeen = visibleProfileSeen;
 
 export function ProfileScreen({ onNavigate, onCreate, onDirectAccess, onLogout, session }: { onNavigate: (key: MainTab) => void; onCreate: (target: CreateTarget) => void; onDirectAccess: () => void; onLogout: () => Promise<void>; session: Session }) {
+  const screenVisible = useScreenVisible();
+  const screenActiveRef = useRef(screenVisible); screenActiveRef.current = screenVisible;
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [data, setData] = useState<UnifiedProfile | null>(null);
@@ -44,6 +46,7 @@ export function ProfileScreen({ onNavigate, onCreate, onDirectAccess, onLogout, 
   const [gifts, setGifts] = useState<ProfileGift[]>([]);
   const [photos, setPhotos] = useState<ProfilePhoto[]>([]), [stories, setStories] = useState<ProfilePhoto[]>([]);
   const [draftPreview, setDraftPreview] = useState<{ items: ExperiencePublication[]; pagination: PageInfo } | null>(null);
+  const [membershipsOpen, setMembershipsOpen] = useState(false);
   const [worldData, setWorldData] = useState<Awaited<ReturnType<typeof api.getWorldManagement>> | null>(null);
   const [loading, setLoading] = useState(true), [refreshing, setRefreshing] = useState(false), [error, setError] = useState('');
   const [sectionErrors, setSectionErrors] = useState<Record<string, string>>({});
@@ -51,19 +54,17 @@ export function ProfileScreen({ onNavigate, onCreate, onDirectAccess, onLogout, 
   const [publishedShareOpen, setPublishedShareOpen] = useState(false);
   useEffect(() => {
     const subscription = DeviceEventEmitter.addListener('seen:published', (publication: ExperiencePublication) => { setPublishedSeen(publication); void load(); });
-    return () => subscription.remove();
+    const refresh = DeviceEventEmitter.addListener('profile:refresh', () => { void load(); });
+    return () => { subscription.remove(); refresh.remove(); };
   }, []);
-  const [tab, setTab] = useState<'grid' | 'reposts' | 'saved'>('grid');
-  const [saved, setSaved] = useState<Tile[]>([]), [savedBusy, setSavedBusy] = useState(false), [savedLoaded, setSavedLoaded] = useState(false);
   const [form, setForm] = useState<FormKind | null>(null), [connections, setConnections] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false), [ownerMenu, setOwnerMenu] = useState(false), [giftsOpen, setGiftsOpen] = useState(false);
   const [selected, setSelected] = useState<ExperiencePublication | null>(null), [media, setMedia] = useState<{ items: ProfilePhoto[]; index: number } | null>(null);
   const [commentPost, setCommentPost] = useState<WallPost | null>(null);
-  const [wallOpen, setWallOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [profileShareOpen, setProfileShareOpen] = useState(false);
   const [feedArchiveOpen, setFeedArchiveOpen] = useState(false);
-  const [series, setSeries] = useState<ProfileSeries | null>(null), [collection, setCollection] = useState<Collection | null>(null);
+  const [collection, setCollection] = useState<Collection | null>(null);
   const [giftBusy, setGiftBusy] = useState(false);
   const loadLocked = useRef(false), giftLocked = useRef(false);
   const loadPending = useRef(false), latestLoad = useRef<(() => Promise<void>) | null>(null);
@@ -85,60 +86,41 @@ export function ProfileScreen({ onNavigate, onCreate, onDirectAccess, onLogout, 
     try {
       const next = await api.getUnifiedMe(session.accessToken);
       if (requestVersion.current !== version) return;
-      setData(next);
-      const failures: Record<string, string> = {};
-      const optional = async <T,>(name: string, action: () => Promise<T>, fallback: T): Promise<T> => { try { return await action(); } catch { failures[name] = `${name} could not load. Pull down to retry.`; return fallback; } };
+      setData(next); setPhotos(next.media || []); setLoading(false); setSectionErrors({});
+      const section = async <T,>(name: string, action: () => Promise<T>, apply: (result: T) => void) => {
+        try { const result = await action(); if (requestVersion.current === version) apply(result); }
+        catch { if (requestVersion.current === version) setSectionErrors(old => ({ ...old, [name]: name + ' could not load. Pull down to retry.' })); }
+      };
       const creator = next.profile.isCreator && next.viewerCapabilities?.canAccessStudio;
       const world = next.planets?.[0];
-      const [mediaResult, giftsResult, storyResult, dreamResult, worldResult, draftResult, activityResult, windowsResult] = await Promise.all([
-        optional('Photos', () => api.getProfileMedia(), { media: next.media || [] }),
-        optional('Gifts', () => api.getReceivedGifts(), null),
-        optional('Stories', () => api.listWallStories(session.accessToken), null),
-        creator ? optional('Dream', () => api.getDream(next.profile.username || '', session.accessToken), null) : Promise.resolve(null),
-        world ? optional('World', () => api.getWorldManagement(recordId(world)), null) : Promise.resolve(null),
-        optional('Drafts', () => api.listOwnPublications(creator ? 'SEEN,EXPERIENCE' : 'SEEN', 'DRAFT'), null),
-        optional('Activity', () => api.getProfileActivityCount(), null),
-        creator ? optional('Direct Access', () => api.listDirectAccessWindows(session.accessToken), null) : Promise.resolve(null),
+      await Promise.all([
+        section('Photos', () => api.getProfileMedia(), result => setPhotos(result.media || [])),
+        section('Gifts', () => api.getReceivedGifts(), result => setGifts(result.gifts || [])),
+        section('Stories', () => api.listWallStories(session.accessToken), result => setStories((result.viewer?.stories || []).map(story => ({ ...story, mediaType: story.mediaType || 'IMAGE' })))),
+        creator ? section('Dream', () => api.getDream(next.profile.username || '', session.accessToken), setDreamData) : Promise.resolve(setDreamData(null)),
+        world ? section('World', () => api.getWorldManagement(recordId(world)), setWorldData) : Promise.resolve(setWorldData(null)),
+        section('Drafts', () => api.listOwnPublications(creator ? 'SEEN,EXPERIENCE' : 'SEEN', 'DRAFT'), setDraftPreview),
+        section('Activity', () => api.getProfileActivityCount(), result => setUnreadActivity(result.unreadCount || 0)),
+        creator ? section('Direct Access', () => api.listDirectAccessWindows(session.accessToken), result => setWaiting((result.windows || []).filter(item => item.settlementStatus === 'HELD').length)) : Promise.resolve(setWaiting(0)),
       ]);
-      if (requestVersion.current !== version) return;
-      setPhotos(mediaResult.media || []); setGifts(giftsResult?.gifts || []);
-      setStories((storyResult?.viewer?.stories || []).map((story) => ({ ...story, mediaType: story.mediaType || 'IMAGE' })));
-      setDreamData(dreamResult); setWorldData(worldResult); setSectionErrors(failures); setSavedLoaded(false);
-      setDraftPreview(draftResult); setUnreadActivity(activityResult?.unreadCount || 0); setWaiting((windowsResult?.windows || []).filter(item => item.settlementStatus === 'HELD').length);
     } catch (e) { setError(e instanceof Error ? e.message : 'Profile could not load.'); }
     finally { loadLocked.current = false; setLoading(false); setRefreshing(false); if (loadPending.current && latestLoad.current) { loadPending.current = false; void latestLoad.current(); } }
   }, [session.accessToken]);
-  useEffect(() => { latestLoad.current = load; load(); const sub = AppState.addEventListener('change', (state) => { if (state === 'active') load(); }); return () => { latestLoad.current = null; requestVersion.current++; sub.remove(); }; }, [load]);
-  const loadSaved = useCallback(async () => {
-    setSavedBusy(true);
-    try {
-      const posts = await api.getSavedPosts();
-      setSaved(posts.items.map((entry): Tile => entry.type === 'seen' ? { key: entry.id, item: entry.item as ExperiencePublication } : { key: entry.id, wall: entry.item as WallPost }));
-      setSavedLoaded(true); setSectionErrors((old) => { const next = { ...old }; delete next.Saved; return next; });
-    } catch (e) { setSectionErrors((old) => ({ ...old, Saved: e instanceof Error ? e.message : 'Saved could not load.' })); }
-    finally { setSavedBusy(false); }
-  }, []);
-  useEffect(() => { if (tab === 'saved' && !savedLoaded) loadSaved(); }, [tab, savedLoaded, loadSaved]);
+  useEffect(() => { latestLoad.current = load; load(); const sub = AppState.addEventListener('change', (state) => { if (state === 'active' && screenActiveRef.current) load(); }); return () => { latestLoad.current = null; requestVersion.current++; sub.remove(); }; }, [load]);
   const avatarWorld = profileAvatarWorld(data?.planets);
   const profile = data?.profile, dream = dreamData?.dream, metrics = data?.publicMetrics || {};
   const canCreate = Boolean(data?.viewerCapabilities?.isOwner && ['fan', 'creator'].includes(profile?.role || '')), creator = Boolean(profile?.isCreator && data?.viewerCapabilities?.canAccessStudio);
-  const allSeens = (data?.seens || []) as ExperiencePublication[], drafts = draftPreview?.items || [], visibleSeens = allSeens.filter(publicGridSeen);
+  const drafts = draftPreview?.items || [];
   const previewGifts = useMemo(() => profileGiftPreviews(gifts), [gifts]);
-  const seriesTiles: Tile[] = (data?.series || []).filter((group) => visibleSeens.some((item) => item.seriesId === group.id)).map((group) => ({ key: `series-${group.id}`, series: { ...group, seenCount: visibleSeens.filter((item) => item.seriesId === group.id).length } }));
-  const gridTiles: Tile[] = [...(drafts.length ? [{ key: 'drafts', label: 'Drafts', count: draftPreview?.pagination.total, item: profileDraftPreview(drafts), collection: 'drafts' as const }] : []), ...seriesTiles, ...visibleSeens.filter((item) => !item.seriesId).sort((a, b) => Number(b.isPinned) - Number(a.isPinned)).map((item) => ({ key: recordId(item), item }))];
-  const tiles: Tile[] = tab === 'grid' ? gridTiles : tab === 'reposts' ? [...(data?.sharedSeens || []).map((item) => ({ key: `repost-${recordId(item)}`, item })), ...(data?.sharedWallPosts || []).map((wall) => ({ key: `wall-${wall.id}`, wall }))] : saved;
-  const tileWidth = (width - insets.left - insets.right - 50) / 3;
   const showContent = (item: ExperiencePublication) => { if (item.kind === 'WORLD' || item.kind === 'PREMIUM_WORLD') onCreate('world'); else if (item.status === 'DRAFT') openWeb(`/studio/${item.kind === 'EXPERIENCE' ? 'experiences' : 'seens'}/${recordId(item)}/edit`); else setSelected(item); };
-  const selectTile = (tile: Tile) => { if (tile.series) setSeries(tile.series); else if (tile.collection) setCollection(tile.collection); else if (tile.wall) setCommentPost(tile.wall); else if (tile.item) showContent(tile.item); };
   const updatePost = (post: WallPost) => {
     const sync = (rows?: WallPost[]) => post.archived ? rows?.filter(item => item.id !== post.id && item.originalPostId !== post.id) : rows?.map(item => item.id === post.id || item.originalPostId === post.id ? { ...item, ...post, id: item.id, shareId: item.shareId, sharedBy: item.sharedBy } : item);
     setData(old => old ? { ...old, wallPosts: sync(old.wallPosts), sharedWallPosts: sync(old.sharedWallPosts) } : old);
-    setSaved(old => old.flatMap(tile => tile.wall && (tile.wall.id === post.id || tile.wall.originalPostId === post.id) ? post.archived ? [] : [{ ...tile, wall: { ...tile.wall, ...post } }] : [tile]));
     setCommentPost(old => old?.id === post.id ? post.archived ? null : post : old);
   };
   const giftAction = async (gift: ProfileGift, action: 'thank' | 'pin' | 'hide') => { if (giftLocked.current) return; giftLocked.current = true; setGiftBusy(true); try { if (action === 'thank') await api.thankGift(gift.id); else await api.updateGift(gift.id, action === 'pin' ? { featuredOnProfile: !gift.featuredOnProfile } : { hiddenFromProfile: !gift.hiddenFromProfile }); await load(); } catch (e) { Alert.alert('Gift update failed', e instanceof Error ? e.message : 'Please retry.'); } finally { giftLocked.current = false; setGiftBusy(false); } };
-  const sectionError = (key: string) => sectionErrors[key] ? <Pressable accessibilityRole="button" onPress={() => key === 'Saved' ? loadSaved() : load()}><Text style={s.sectionError}>{sectionErrors[key]}</Text></Pressable> : null;
-  const renderTile = (tile: Tile) => tile.wall ? <Pressable key={tile.key} accessibilityLabel="Open reposted note" onPress={() => selectTile(tile)} style={[s.wallTile, { width: tileWidth }]}><Feather name="repeat" size={12} color={colors.blue} /><Text numberOfLines={6} style={s.wallTileText}>{tile.wall.text}</Text><Text style={s.wallTileFooter}>Note</Text></Pressable> : <ContentTile key={tile.key} width={tileWidth} item={tile.item} series={tile.series} label={tile.label} count={tile.count} onPress={() => selectTile(tile)} />;
+  const sectionError = (key: string) => sectionErrors[key] ? <Pressable accessibilityRole="button" onPress={() => load()}><Text style={s.sectionError}>{sectionErrors[key]}</Text></Pressable> : null;
+  if (membershipsOpen) return <WorldMembershipsScreen session={session} onClose={() => setMembershipsOpen(false)} />;
   if (selected) return <SeenDetailsScreen initialSeen={selected} session={session} onClose={() => { setSelected(null); load(); }} onFeedUpdate={(id, engagement, publication) => { setData((old) => old ? { ...old, seens: old.seens?.map((item) => recordId(item) === id ? { ...item, ...publication, engagement } : item) } : old); }} />;
   const nav = <BottomNav active="profile" avatar={profile?.avatar || session.user.avatar} name={profile?.displayName || session.user.name} onSelect={onNavigate} compactProfile />;
   if (loading) return <SafeAreaView style={s.safe}><View style={s.screen}><SkeletonRows count={7} />{nav}</View></SafeAreaView>;
@@ -155,9 +137,7 @@ export function ProfileScreen({ onNavigate, onCreate, onDirectAccess, onLogout, 
     {creator ? <View style={s.tools}><View style={s.toolsRow}><Pressable accessibilityLabel="Direct Access inbox" onPress={onDirectAccess} style={s.directMain}><View style={s.daIcon}><Text style={s.daSpark}>✦</Text></View><Text style={s.toolTitle}>Direct Access{waiting > 0 ? <Text style={s.waiting}> · {waiting} waiting</Text> : null}</Text></Pressable><IconButton label="Direct Access settings" icon="settings" size={15} onPress={() => setForm('direct')} /><IconButton label="Open Direct Access" icon="chevron-right" size={11} onPress={onDirectAccess} /></View><View style={s.toolDivider} /><Pressable accessibilityLabel="Professional dashboard" onPress={() => openWeb('/studio')} style={s.toolsRow}><Feather name="bar-chart-2" size={15} color={colors.muted} style={s.chart} /><Text style={s.dashboardText}>Creator dashboard</Text><Feather name="chevron-right" color={colors.faint} size={11} /></Pressable></View> : null}
     {gifts.length ? <Pressable accessibilityLabel="Received gifts" onPress={() => setGiftsOpen(true)} style={s.gifts}><View style={s.giftArt}>{previewGifts.map((gift, index) => <ProfileImage key={gift.id} uri={gift.imageUrl} contain style={[s.giftImage, index > 0 && { marginLeft: -4 }]} />)}</View><Text style={s.giftCount}>{gifts.filter(gift => !gift.hiddenFromProfile).length} gifts</Text><Feather name="chevron-right" size={12} color={colors.faint} style={s.giftArrow} /></Pressable> : null}{sectionError('Gifts')}{sectionError('Activity')}{sectionError('Direct Access')}
     <ProfilePhotosSection photos={photos} profile={profile} onAdded={photo => setPhotos(old => [photo, ...old.filter(item => item.id !== photo.id)])} onRemoved={id => { setPhotos(old => old.filter(item => item.id !== id)); setData(old => old ? { ...old, media: old.media?.filter(item => item.id !== id) } : old); }} onOpenProfile={username => openWeb(`/profile/${encodeURIComponent(username)}`)} />{sectionError('Photos')}{sectionError('Stories')}
-    <View style={s.tabs}>{(['grid', 'reposts', 'saved'] as const).map((key) => <Pressable accessibilityRole="tab" accessibilityLabel={key} accessibilityState={{ selected: tab === key }} key={key} onPress={() => setTab(key)} style={[s.tab, tab === key && s.activeTab]}><Feather name={key === 'grid' ? 'grid' : key === 'reposts' ? 'repeat' : 'bookmark'} size={key === 'saved' ? 18 : 20} color={tab === key ? colors.text : colors.faint} /></Pressable>)}</View><View style={s.grid}>{tiles.slice(0, 6).map(renderTile)}</View>{tab === 'saved' && savedBusy ? <ActivityIndicator color={colors.blue} style={s.loader} /> : !tiles.length ? <Text style={s.empty}>{tab === 'grid' ? 'Your Seens live here — create one with +' : tab === 'reposts' ? 'No reposts yet.' : 'No saved content yet.'}</Text> : null}{tab === 'saved' ? sectionError('Saved') : null}{tiles.length > 6 || tab === 'saved' && tiles.length > 0 ? <Pressable onPress={() => tab === 'reposts' ? openWeb(`/profile/${profile.username}`) : setCollection(tab === 'saved' ? 'saved' : 'seens')} style={s.viewAll}><Text style={s.viewAllText}>{tab === 'grid' ? 'View all Seens' : tab === 'saved' ? 'View all saved' : 'View all reposts'} →</Text></Pressable> : null}
-    {creator && !sectionErrors.Dream ? <OwnerDreamSection dream={dream} username={profile.username || ''} onEdit={() => setForm('dream')} onChanged={next => setDreamData(old => ({ ...old, dream: next }))} onRefresh={async () => { try { const next = await api.getDream(profile.username || '', session.accessToken); setDreamData(next); } catch { await load(); } }} /> : null}{sectionError('Dream')}
-    <SectionHeading title="Wall" />{(data.wallPosts || []).slice(0, 2).map((post) => <ProfileWallPreview key={post.id} post={post} session={session} onUpdate={updatePost} onComments={setCommentPost} openWeb={openWeb} />)}<Pressable accessibilityLabel="Open your Wall" onPress={() => setWallOpen(true)} style={s.wallLink}><Text style={s.wallLabel}>Wall</Text><Text style={s.noteCount}>{data.wallPosts?.length || 0} notes</Text><Feather name="chevron-right" size={12} color={colors.faint} /></Pressable>
+    <ProfileContentSection data={data} session={session} width={width - insets.left - insets.right} onOpenSeen={showContent} drafts={drafts} onOpenDrafts={() => setCollection('drafts')} onPostUpdate={updatePost} dreamSection={<>{creator && !sectionErrors.Dream ? <OwnerDreamSection dream={dream} username={profile.username || ''} onEdit={() => setForm('dream')} onChanged={next => setDreamData(old => ({ ...old, dream: next }))} onRefresh={async () => { const next = await api.getDream(profile.username || '', session.accessToken); setDreamData(next); }} /> : null}{sectionError('Dream')}</>} />
 
   </ScrollView>}{nav}
   {profile && settingsOpen ? <SettingsScreen profile={profile} onClose={() => setSettingsOpen(false)} onSaved={load} onLogout={onLogout} openWeb={openWeb} /> : null}
@@ -165,15 +145,13 @@ export function ProfileScreen({ onNavigate, onCreate, onDirectAccess, onLogout, 
   {publishedSeen ? <ShareSheet accessToken={session.accessToken} item={publishedSeen} visible={publishedShareOpen} onClose={() => setPublishedShareOpen(false)} /> : null}
   {profile && form === 'status' ? <ProfileStatusScreen profile={profile} onClose={() => setForm(null)} onSaved={load} /> : profile && form === 'edit' ? <EditProfileScreen profile={profile} onClose={() => setForm(null)} onSaved={load} openWeb={openWeb} /> : profile && form === 'dream' ? <DreamEditor dream={dream} username={profile.username || ''} onClose={() => setForm(null)} onSaved={next => { setDreamData(old => ({ ...old, dream: { ...next, ...(next.id === dream?.id ? { supporterCount: dream?.supporterCount, supporters: dream?.supporters, photo: next.photo === undefined ? dream?.photo : next.photo, cameTrueCount: dream?.cameTrueCount } : {}) } })); void load(); }} /> : profile && form ? <ProfileForm key={form} kind={form} profile={profile} dream={dream} onClose={() => setForm(null)} onSaved={load} /> : null}
   {connections ? <ConnectionsSheet type={connections} onClose={() => setConnections(null)} onOpen={(user) => openWeb(`/profile/${encodeURIComponent(user.username || '')}`)} /> : null}
-  {ownerMenu ? <ProfileSheet title="Your things" onClose={() => setOwnerMenu(false)}><SheetRow title="Unlocked" detail="Experiences you own — forever" onPress={() => { setOwnerMenu(false); setCollection('unlocked'); }} /><SheetRow title="Archive" detail="Hidden from your profile" onPress={() => { setOwnerMenu(false); setCollection('archive'); }} /><SheetRow title="Link-only Seens" detail="Only people with your link" onPress={() => { setOwnerMenu(false); setCollection('link-only'); }} /><SheetRow title="Wallet" onPress={() => { setOwnerMenu(false); openWeb('/wallet'); }} /><SheetRow title="Settings" detail="Account & privacy" onPress={() => { setOwnerMenu(false); setSettingsOpen(true); }} /></ProfileSheet> : null}
+  {ownerMenu ? <ProfileSheet title="Your things" onClose={() => setOwnerMenu(false)}><SheetRow title="Unlocked" detail="Experiences you own — forever" onPress={() => { setOwnerMenu(false); setCollection('unlocked'); }} /><SheetRow title="Archive" detail="Hidden from your profile" onPress={() => { setOwnerMenu(false); setCollection('archive'); }} /><SheetRow title="Link-only Seens" detail="Only people with your link" onPress={() => { setOwnerMenu(false); setCollection('link-only'); }} /><SheetRow title="Your Worlds" detail="Memberships and renewals" onPress={() => { setOwnerMenu(false); setMembershipsOpen(true); }} /><SheetRow title="Wallet" onPress={() => { setOwnerMenu(false); openWeb('/wallet'); }} /><SheetRow title="Settings" detail="Account & privacy" onPress={() => { setOwnerMenu(false); setSettingsOpen(true); }} /></ProfileSheet> : null}
   {giftsOpen ? <ProfileSheet title="Received gifts" onClose={() => setGiftsOpen(false)}><FlatList data={gifts} style={sheetStyles.list} keyExtractor={(item) => item.id} ListEmptyComponent={<Text style={sheetStyles.empty}>No gifts yet.</Text>} ListFooterComponent={gifts.length >= 100 ? <Text style={sheetStyles.empty}>Showing your latest 100 gifts.</Text> : undefined} renderItem={({ item }) => <View style={sheetStyles.row}><ProfileImage uri={item.imageUrl} contain style={s.collectionGift} /><View style={sheetStyles.copy}><Text style={sheetStyles.title}>{item.name}</Text><Text style={sheetStyles.detail}>{item.sender?.name || 'Private supporter'} · {compact(item.stars || 0)} coins{item.hiddenFromProfile ? ' · Hidden' : ''}</Text><View style={s.giftActions}><Pressable disabled={giftBusy || Boolean(item.thankedAt) || (item.source === 'Dream' && item.visibility === 'RECIPIENT_ONLY')} onPress={() => giftAction(item, 'thank')}><Text style={s.dreamEdit}>{item.source === 'Dream' && item.visibility === 'RECIPIENT_ONLY' ? 'Private' : item.thankedAt ? 'Thanked' : 'Thank'}</Text></Pressable><Pressable disabled={giftBusy} onPress={() => giftAction(item, 'pin')}><Text style={s.dreamEdit}>{item.featuredOnProfile ? 'Unpin' : 'Pin'}</Text></Pressable><Pressable disabled={giftBusy} onPress={() => giftAction(item, 'hide')}><Text style={s.dreamEdit}>{item.hiddenFromProfile ? 'Show' : 'Hide'}</Text></Pressable></View></View></View>} /></ProfileSheet> : null}
 
   {media ? <ProfileMediaViewer items={media.items} initialIndex={media.index} onClose={() => setMedia(null)} /> : null}
   {commentPost?.author ? <WallNoteScreen post={commentPost} session={session} onClose={() => setCommentPost(null)} updatePost={updatePost} onRemove={(id) => updatePost({ ...commentPost, id, archived: true })} /> : commentPost ? <CommentsModal post={commentPost} session={session} onClose={() => setCommentPost(null)} updatePost={updatePost} /> : null}
-  {series ? <ProfileSheet title={series.name} onClose={() => setSeries(null)}><FlatList data={visibleSeens.filter((item) => item.seriesId === series.id)} keyExtractor={recordId} style={sheetStyles.list} renderItem={({ item }) => <ExperiencePreview item={{ ...item, kind: 'SEEN' }} onPress={() => { setSeries(null); showContent(item); }} />} /></ProfileSheet> : null}
   {collection === 'saved' ? <SavedPosts onClose={() => setCollection(null)} onOpen={(item) => { setCollection(null); showContent(item); }} onNote={(post) => { setCollection(null); setCommentPost(post); }} openWeb={openWeb} /> : collection ? <ProfileCollection key={collection} collection={collection} username={profile?.username || ''} onClose={() => setCollection(null)} onOpen={(item) => { setCollection(null); showContent(item); }} openWeb={openWeb} onFeedArchive={() => { setCollection(null); setFeedArchiveOpen(true); }} /> : null}
   {feedArchiveOpen ? <ArchivedFeedPosts onClose={() => setFeedArchiveOpen(false)} /> : null}
-  {wallOpen ? <Modal animationType="slide" onRequestClose={() => setWallOpen(false)}><SafeAreaView style={s.safe}><View style={s.notesHeader}><IconButton label="Back to profile" icon="chevron-left" size={24} onPress={() => setWallOpen(false)} style={s.notesBack} /><View style={{ flex: 1 }}><Text style={s.notesTitle}>Your notes</Text><Text style={s.noteCount}>{data?.wallPosts?.length || 0} · on the Wall</Text></View><Pressable onPress={() => { setWallOpen(false); onCreate('note'); }} style={s.newNote}><Text style={s.newNoteText}>New note</Text></Pressable></View><FlatList contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }} data={data?.wallPosts || []} keyExtractor={(post) => post.id} ListEmptyComponent={<Text style={s.empty}>No notes yet.</Text>} renderItem={({ item }) => <ProfileWallPreview post={item} session={session} onUpdate={updatePost} onComments={(post) => { setWallOpen(false); setCommentPost(post); }} openWeb={openWeb} />} /></SafeAreaView></Modal> : null}
   {createOpen ? <CreateMenu targets={creator ? undefined : ['seen', 'story', 'note']} onClose={() => setCreateOpen(false)} onSelect={(target) => { setCreateOpen(false); onCreate(target); }} /> : null}
   </View></SafeAreaView>;
 }

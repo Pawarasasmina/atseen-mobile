@@ -1,4 +1,6 @@
 export type User = {
+  memberBadgeContextCreatorId?: string | null;
+  memberBadges?: { worldId: string; creatorId: string; creatorName: string; creatorUsername?: string; memberNumber: number; label: string }[];
   id?: string;
   _id?: string;
   name?: string;
@@ -66,7 +68,7 @@ export type ExperiencePublication = Seen & {
   commentsEnabled?: boolean;
   includedExperienceIds?: string[];
   worldWelcomeVoiceMedia?: SeenMedia | null;
-  privateCircles?: { id: string; name: string; description?: string; memberCount?: number; talkingNow?: number }[];
+  privateCircles?: { id: string; name: string; description?: string; memberCount?: number; talkingNow?: number; memberPreview?: User[] }[];
   creatorVisibleFeedback?: string;
 };
 
@@ -192,7 +194,7 @@ export type Message = {
   openedAt?: string | null;
   expiresAt?: string | null;
   deletedAt?: string | null;
-  storyReply?: { storyId?: string; imageUrl?: string; caption?: string; reaction?: string } | null;
+  storyReply?: { worldId?: string; worldBlockId?: string; storyId?: string; imageUrl?: string; caption?: string; reaction?: string } | null;
   createdAt?: string;
   locked?: boolean;
 };
@@ -259,6 +261,7 @@ export type UnifiedProfile = {
     friendInviteRingEarned?: boolean;
     memberNumber?: number;
     showMemberNumber?: boolean;
+    savedPlacesVisibility?: 'everyone' | 'followers' | 'only_me';
     displayName?: string;
     cover?: string;
     bio?: string;
@@ -267,7 +270,7 @@ export type UnifiedProfile = {
     location?: string;
     verified?: boolean;
     isCreator?: boolean;
-    directAccess?: { enabled?: boolean; priceStars?: number; durationHours?: number; messageLimit?: number; callEnabled?: boolean; callPriceStars?: number; callDurationMinutes?: number };
+    directAccess?: { enabled?: boolean; priceStars?: number; durationHours?: number; messageLimit?: number; callEnabled?: boolean; callPriceStars?: number; callDurationMinutes?: number; typicalReplyHours?: number | null };
     creatorApprovalStatus?: string | null;
     creatorApplicationStatus?: string | null;
   };
@@ -286,8 +289,8 @@ export type UnifiedProfile = {
 };
 
 export type ProfileViewers = { seenTodayCount?: number; worldVisitorCount?: number; signals?: { id: string; createdAt?: string; description?: string; actor?: User }[] };
-export type Dream = { id?: string; emoji?: string; title?: string; reason?: string; photo?: { url: string } | null; supporters?: User[]; completedAt?: string | null; goalStars?: number; receivedStars?: number; supporterCount?: number; cameTrueCount?: number; status?: string; version?: number };
-export type DreamData = { dream?: Dream | null; gifts?: { id: string; name?: string; stars?: number; imageUrl?: string }[] };
+export type Dream = { id?: string; emoji?: string; title?: string; reason?: string; photo?: { url: string } | null; supporters?: User[]; completedAt?: string | null; goalStars?: number; receivedStars?: number; supporterCount?: number; cameTrueCount?: number; status?: string; version?: number; acceptingGifts?: boolean; quietSupporterCount?: number };
+export type DreamData = { dream?: Dream | null; gifts?: ChatGift[] };
 
 export type MainTab = 'seen' | 'discover' | 'wall' | 'messages' | 'profile';
 export type CreateTarget = 'seen' | 'experience' | 'story' | 'note' | 'world';

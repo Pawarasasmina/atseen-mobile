@@ -1,4 +1,5 @@
 import type { ChapterBlock, Conversation, DirectAccessWindow, DiscoverData, DreamData, Engagement, ExperiencePublication, Message, MessageGroup, ProfileViewers, PublicationMedia, SawYouToday, Seen, SeenBlock, SeenChapter, SeenMedia, Session, SharedContentResult, ShareRecipient, StoryGroup, UnifiedProfile, User, WallComment, WallPost, WallStoriesData, WorldManagement, WorldPricing } from '../types';
+import { RequestTimeoutError, withRequestTimeout } from '../utils/requestTimeout';
 
 export const API_BASE_URL = (process.env.EXPO_PUBLIC_API_BASE_URL || 'http://10.0.2.2:3104/api').replace(/\/$/, '');
 export const WEB_BASE_URL = (process.env.EXPO_PUBLIC_WEB_BASE_URL || 'http://localhost:5173').replace(/\/$/, '');
@@ -54,17 +55,18 @@ function apiErrorMessage(body: unknown, status: number) {
 async function refreshAccessToken() {
   if (!refreshPromise) {
     const refreshToken = refreshTokenProvider?.() || '';
-    refreshPromise = fetch(`${API_BASE_URL}/auth/refresh`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: headersFor({ method: 'POST' }),
-      ...(refreshToken ? { body: JSON.stringify({ refreshToken }) } : {}),
+    refreshPromise = withRequestTimeout(async signal => {
+      const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: headersFor({ method: 'POST' }),
+        ...(refreshToken ? { body: JSON.stringify({ refreshToken }) } : {}),
+        signal,
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new ApiRequestError(apiErrorMessage(body, response.status), response.status);
+      return { accessToken: String(body?.data?.accessToken || ''), refreshToken: String(body?.data?.refreshToken || refreshToken) };
     })
-      .then(async (response) => {
-        const body = await response.json().catch(() => ({}));
-        if (!response.ok) throw new ApiRequestError(apiErrorMessage(body, response.status), response.status);
-        return { accessToken: String(body?.data?.accessToken || ''), refreshToken: String(body?.data?.refreshToken || refreshToken) };
-      })
       .finally(() => { refreshPromise = null; });
   }
   return refreshPromise;
@@ -96,13 +98,18 @@ function uploadResponse(url: string, options: RequestInit, accessToken: string, 
 async function request<T>(path: string, options: RequestInit = {}, explicitAccessToken = '', retry = true, onUploadProgress?: (percent: number) => void, nativeStoryUpload = false): Promise<T> {
   const accessToken = explicitAccessToken || accessTokenProvider?.() || '';
   let response: Response;
+  let body: any;
   try {
-    response = await monitoredRequest(path, () => nativeStoryUpload ? import('./storyFileUpload').then(module => module.uploadStoryFile(`${API_BASE_URL}${path}`, options, accessToken)) : onUploadProgress ? uploadResponse(`${API_BASE_URL}${path}`, options, accessToken, onUploadProgress) : fetch(`${API_BASE_URL}${path}`, { ...options, credentials: 'include', headers: headersFor(options, accessToken) }));
+    const result = await withRequestTimeout(async signal => {
+      const response = await monitoredRequest(path, () => nativeStoryUpload ? import('./storyFileUpload').then(module => module.uploadStoryFile(`${API_BASE_URL}${path}`, options, accessToken)) : onUploadProgress ? uploadResponse(`${API_BASE_URL}${path}`, options, accessToken, onUploadProgress) : fetch(`${API_BASE_URL}${path}`, { ...options, signal, credentials: 'include', headers: headersFor(options, accessToken) }));
+      return { response, body: await response.json().catch(() => ({})) };
+    }, options.body instanceof FormData ? 120000 : 20000, options.signal);
+    response = result.response; body = result.body;
   } catch (cause) {
+    if (cause instanceof RequestTimeoutError) throw cause;
     if ((cause as { code?: string })?.code === 'STORY_UPLOAD_FILE') throw cause;
     throw new Error(`Network request failed. Check that the backend is reachable at ${API_BASE_URL}.`);
   }
-  const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     if (response.status === 401 && retry) {
       try {
@@ -259,9 +266,20 @@ export const api = {
   listWorldModeratorCandidates: (id: string) => request<{ items?: User[]; candidates?: User[] } | User[]>(`/publications/mine/${encodeURIComponent(id)}/world-management/moderator-candidates`),
   addWorldModerator: (id: string, userId: string) => request<{ publication: ExperiencePublication; management: WorldManagement }>(`/publications/mine/${encodeURIComponent(id)}/world-management/moderators`, { method: 'POST', body: JSON.stringify({ userId }) }),
   removeWorldModerator: (id: string, userId: string) => request<{ publication: ExperiencePublication; management: WorldManagement }>(`/publications/mine/${encodeURIComponent(id)}/world-management/moderators/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
-  createWorldCircle: (id: string, name: string, description: string) => request<{ group?: MessageGroup }>('/messages/groups', { method: 'POST', body: JSON.stringify({ premiumWorldId: id, name, description, memberIds: [] }) }),
+  createWorldCircle: (id: string, name: string, description: string) => request<{ group: MessageGroup }>('/messages/groups', { method: 'POST', body: JSON.stringify({ premiumWorldId: id, name, description, memberIds: [] }) }),
   submitWorld: (id: string, statusVersion: number, resubmit = false) => request<{ publication: ExperiencePublication }>(`/publications/mine/${encodeURIComponent(id)}/${resubmit ? 'resubmit' : 'submit'}`, { method: 'POST', body: JSON.stringify({ statusVersion }) }),
   updateDirectAccess: (payload: { enabled: boolean; priceStars: number; callEnabled: boolean; callPriceStars: number; callDurationMinutes: number; callAutoDeclineAway: boolean }) => request<unknown>('/messages/direct-access/settings', { method: 'PUT', body: JSON.stringify(payload) }),
+  getWorldPreview: (id: string) => request<{ publication: import('./worldTypes').WorldPublication }>(`/publications/${encodeURIComponent(id)}`),
+  getWorldMembershipLibrary: (id: string) => request<{ recap: { stories: number; chapters: number; messages: number } }>(`/memberships/${encodeURIComponent(id)}/library`),
+  getWorldMemberships: () => request<{ items: import('./worldTypes').WorldMembershipEntry[] }>('/memberships'),
+  replyWorldStory: (id: string, blockId: string, body: string, clientMessageId: string) => request<unknown>(`/publications/${encodeURIComponent(id)}/world-stories/${encodeURIComponent(blockId)}/replies`, { method: 'POST', body: JSON.stringify({ body, clientMessageId }) }),
+  seeWorldStory: (id: string, blockId: string) => request<unknown>(`/publications/${encodeURIComponent(id)}/world-stories/${encodeURIComponent(blockId)}/see-you`, { method: 'POST', body: JSON.stringify({}) }),
+  getMemberWorld: (id: string) => request<import('./worldTypes').MemberWorldResult>(`/publications/${encodeURIComponent(id)}/member-world`),
+  joinWorld: (id: string, idempotencyKey: string) => request<{ membership?: import('./worldTypes').WorldMembership; queued?: boolean; waitingList?: { position?: number } }>(`/premium-worlds/${encodeURIComponent(id)}/join`, { method: 'POST', body: JSON.stringify({ idempotencyKey }) }),
+  getWorldWaitlist: (id: string) => request<{ waitingList?: { position?: number } | null }>(`/premium-worlds/${encodeURIComponent(id)}/waiting-list`),
+  cancelWorldWaitlist: (id: string, idempotencyKey: string) => request(`/premium-worlds/${encodeURIComponent(id)}/waiting-list/cancel`, { method: 'POST', body: JSON.stringify({ idempotencyKey }) }),
+  setWorldRenewal: (id: string, resume: boolean, idempotencyKey: string) => request<{ membership: import('./worldTypes').WorldMembership }>(`/premium-memberships/${encodeURIComponent(id)}/${resume ? 'resume' : 'cancel'}`, { method: 'POST', body: JSON.stringify({ idempotencyKey }) }),
+  topUpWorldWallet: (exactStars: number, idempotencyKey: string) => request<{ wallet: { balance: number } }>('/wallet/top-up', { method: 'POST', body: JSON.stringify({ exactStars, idempotencyKey }) }),
   getWallet: () => request<{ wallet: { balance?: number; starsPerUsd?: number } }>('/wallet'),
   requestPaidCall: (creatorId: string, type: 'AUDIO' | 'VIDEO', idempotencyKey: string, topic: string, priority: boolean, accessToken?: string) => request<{ call?: Partial<PaidCall> & { id: string } }>(`/calls/requests/${encodeURIComponent(creatorId)}`, { method: 'POST', body: JSON.stringify({ type, idempotencyKey, topic: topic.trim(), priority }) }, accessToken || ''),
   getPaidCallOffer: (creatorId: string, accessToken?: string) => request<{ enabled?: boolean; priceStars?: number; priorityPriceStars?: number; durationMinutes?: number; walletBalance?: number }>(`/calls/offers/${encodeURIComponent(creatorId)}`, {}, accessToken || ''),
@@ -274,7 +292,7 @@ export const api = {
     return { user: result.user, accessToken: result.accessToken || '', ...(result.refreshToken ? { refreshToken: result.refreshToken } : {}) };
   },
   me: (accessToken?: string) => request<{ user: Session['user'] }>('/auth/me', {}, accessToken || ''),
-  listSeens: (accessToken?: string, tab: 'seen' | 'friends' = 'seen', page = 1) => request<{ items: Seen[]; pagination?: PageInfo }>(`/publications/seen?page=${page}&limit=20&tab=${tab}`, {}, accessToken || ''),
+  listSeens: (accessToken?: string, tab: 'seen' | 'friends' = 'seen', page = 1) => request<{ items: Seen[]; pagination?: PageInfo }>(`/publications/seen?page=${page}&limit=20&tab=${tab}&fast=1`, {}, accessToken || ''),
   hideSeen: (id: string, accessToken?: string) => request<unknown>(`/publications/${encodeURIComponent(id)}/hide`, { method: 'POST', body: JSON.stringify({ reason: 'NOT_INTERESTED' }) }, accessToken || ''),
   muteSeenCreator: (id: string, accessToken?: string) => request<{ muted: boolean; creatorId: string }>(`/publications/${encodeURIComponent(id)}/mute-creator`, { method: 'POST', body: JSON.stringify({}) }, accessToken || ''),
   blockSeenCreator: (id: string, accessToken?: string) => request<unknown>(`/publications/${encodeURIComponent(id)}/block-creator`, { method: 'PUT' }, accessToken || ''),
@@ -438,6 +456,7 @@ export const api = {
 
   getUnifiedMe: (accessToken?: string) => request<UnifiedProfile>('/profiles/me', {}, accessToken || ''),
   getPublicProfile: (username: string) => request<import('./publicProfileTypes').PublicProfile>(`/profiles/${encodeURIComponent(username)}?source=discover`),
+  getProfileSaved: (username: string, page = 1) => request<{ items: { id: string; type: string; item: Seen | WallPost }[]; seens: ExperiencePublication[]; wallPosts: WallPost[]; pagination: PageInfo }>(`/profiles/${encodeURIComponent(username)}/saved?page=${page}&limit=30`),
   getPublicProfilePhotos: (username: string) => request<{ media: ProfilePhoto[] }>(`/profiles/${encodeURIComponent(username)}/media?limit=100`),
   getPublicProfileHighlights: (creatorId: string) => request<{ items: import('./publicProfileTypes').ProfileHighlight[] }>(`/stories/creators/${encodeURIComponent(creatorId)}/highlights`),
   getOwnStoryArchive: () => request<{ items: import('../types').DiscoverStory[] }>('/stories/archive'),
@@ -450,6 +469,9 @@ export const api = {
   openPublicDirectAccess: (creatorId: string, idempotencyKey: string, source: 'PAID' | 'PREMIUM_INCLUDED' = 'PAID') => request<unknown>(`/messages/direct-access/windows/${encodeURIComponent(creatorId)}`, { method: 'POST', body: JSON.stringify({ idempotencyKey, source, creatorQuestionMessageId: null }) }),
   getOwnViewers: (accessToken?: string) => request<ProfileViewers>('/profiles/me/viewers?limit=30', {}, accessToken || ''),
   getDream: (username: string, accessToken?: string) => request<DreamData>(`/dreams/creator/${encodeURIComponent(username)}`, {}, accessToken || ''),
+  reportDream: (id: string, reason: string) => request<unknown>(`/dreams/${encodeURIComponent(id)}/report`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  sendSharedDream: (id: string, recipientIds: string[], text: string, accessToken?: string) => request<SharedContentResult>('/messages/share', { method: 'POST', body: JSON.stringify({ recipientIds, text, sharedContent: { contentType: 'dream', contentId: id } }) }, accessToken || ''),
+  giftDream: (id: string, giftKey: string, privateSupport: boolean, idempotencyKey: string) => request<{ dream: import('../types').Dream; wallet?: { balance: number } }>(`/dreams/${encodeURIComponent(id)}/gifts`, { method: 'POST', body: JSON.stringify({ giftKey, privateSupport, idempotencyKey }) }),
   listMyExperienceDrafts: (accessToken?: string) => request<{ items: ExperiencePublication[] }>('/publications/mine?kind=EXPERIENCE&status=DRAFT&limit=5', {}, accessToken || ''),
   getMyPublication: (id: string, accessToken?: string) => request<{ publication: ExperiencePublication }>(`/publications/mine/${encodeURIComponent(id)}`, {}, accessToken || ''),
   createExperienceDraft: (payload: ExperienceDraftPayload, accessToken?: string) => request<{ publication: ExperiencePublication }>('/publications/drafts', { method: 'POST', body: JSON.stringify({ ...payload, kind: 'EXPERIENCE' }) }, accessToken || ''),

@@ -14,8 +14,8 @@ import { firstName, userName } from '../utils/format';
 import { remainingShareRecipients, toggleShareRecipient } from '../utils/seenShare';
 import type { Seen, ShareRecipient } from '../types';
 
-export function ShareSheet({ accessToken, item, visible, onClose, contentType = 'seen' }: { accessToken: string; item: Seen; visible: boolean; onClose: () => void; contentType?: 'seen' | 'world' }) {
-  const id = String(item.id || item._id || ''), url = `${WEB_BASE_URL}/${contentType}/${encodeURIComponent(id)}`;
+export function ShareSheet({ accessToken, item, visible, onClose, contentType = 'seen', shareUrl, onStory }: { accessToken: string; item: Seen; visible: boolean; onClose: () => void; contentType?: 'seen' | 'world' | 'dream'; shareUrl?: string; onStory?: () => void }) {
+  const id = String(item.id || item._id || ''), url = shareUrl || `${WEB_BASE_URL}/${contentType}/${encodeURIComponent(id)}`;
   const title = item.title || (contentType === 'world' ? 'World' : 'Seen'), author = firstName(userName(item.creator)), shareText = `${title}\n${url}`;
   const { width } = useWindowDimensions(), insets = useSafeAreaInsets();
   const [query, setQuery] = useState(''), [people, setPeople] = useState<ShareRecipient[]>([]), [selected, setSelected] = useState<ShareRecipient[]>([]);
@@ -63,8 +63,8 @@ export function ShareSheet({ accessToken, item, visible, onClose, contentType = 
   };
   const send = () => run('send', async () => {
     if (!selected.length) return;
-    const result = contentType === 'world' ? await api.sendSharedWorld(id, selected.map((person) => person.id), message, accessToken) : await api.sendSharedSeen(id, selected.map((person) => person.id), message, accessToken);
-    void refreshEngagement();
+    const result = contentType === 'dream' ? await api.sendSharedDream(id, selected.map(person => person.id), message, accessToken) : contentType === 'world' ? await api.sendSharedWorld(id, selected.map((person) => person.id), message, accessToken) : await api.sendSharedSeen(id, selected.map((person) => person.id), message, accessToken);
+    if (contentType === 'seen') void refreshEngagement();
     if (result.failed?.length) {
       const sent = new Set((result.sent || []).map((entry) => entry.recipientId));
       setSelected((old) => remainingShareRecipients(old, result.sent || []));
@@ -101,7 +101,7 @@ export function ShareSheet({ accessToken, item, visible, onClose, contentType = 
           {notice ? <Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text> : null}
         </ScrollView>
         {!storyConfirm && (selected.length ? <View style={s.compose}><View style={s.messageEmojis}>{['❤️', '😂', '🔥', '😍', '👏', '😮', '🙏', '🤝'].map((emoji) => <Pressable accessibilityLabel={`Add ${emoji} to message`} disabled={Boolean(pending)} key={emoji} onPress={() => { setMessage((old) => old.length + emoji.length <= 2000 ? old + emoji : old); messageInput.current?.focus(); }}><Text style={s.emoji}>{emoji}</Text></Pressable>)}</View><View style={s.messageRow}><TextInput ref={messageInput} maxLength={2000} editable={!pending} accessibilityLabel="Message to send with Seen" onChangeText={setMessage} placeholder="Write a message…" placeholderTextColor={colors.faint} style={s.messageInput} value={message} /><Pressable accessibilityLabel="Send Seen to selected people" disabled={Boolean(pending)} onPress={send} style={s.send}>{pending === 'send' ? <ActivityIndicator color={colors.bg} /> : <Text style={s.sendText}>Send</Text>}</Pressable></View></View> : <View style={s.external}>
-          <External label="Story" icon="plus-circle" disabled={Boolean(pending)} onPress={() => { Keyboard.dismiss(); if (contentType === 'world') setNotice('World story sharing is coming next.'); else setStoryConfirm(true); }} />
+          <External label="Story" icon="plus-circle" disabled={Boolean(pending)} onPress={() => { Keyboard.dismiss(); if (onStory) { onStory(); return; } if (contentType === 'world') setNotice('World story sharing is coming next.'); else setStoryConfirm(true); }} />
           <External label="Copy link" icon="copy" disabled={Boolean(pending)} onPress={() => run('copy', async () => { await Clipboard.setStringAsync(url); setNotice('Link copied'); })} />
           <External label="WhatsApp" icon="whatsapp" disabled={Boolean(pending)} onPress={() => external('whatsapp', `whatsapp://send?text=${encodeURIComponent(shareText)}`)} />
           <External label="Telegram" icon="send" disabled={Boolean(pending)} onPress={() => external('telegram', `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(title)}`)} />
