@@ -14,7 +14,7 @@
           "NSAllowsArbitraryLoads": true,
           "NSAllowsLocalNetworking": true
         },
-        "NSCameraUsageDescription": "Allow OnlyMe to record video notes.",
+        "NSCameraUsageDescription": "Allow OnlyMe to take verification photos and record video notes.",
         "NSMicrophoneUsageDescription": "Allow OnlyMe to record voice messages and video notes."
       }
     },
@@ -43,7 +43,7 @@
       [
         "expo-image-picker",
         {
-          "cameraPermission": "Allow OnlyMe to record video notes.",
+          "cameraPermission": "Allow OnlyMe to take verification photos and record video notes.",
           "microphonePermission": "Allow OnlyMe to include audio in video notes.",
           "photosPermission": "Allow OnlyMe to select media for upload."
         }
@@ -51,7 +51,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow OnlyMe to record video circles.",
+          "cameraPermission": "Allow OnlyMe to take verification photos and record video circles.",
           "microphonePermission": "Allow OnlyMe to include audio in video circles.",
           "recordAudioAndroid": true
         }

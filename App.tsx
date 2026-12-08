@@ -1,3 +1,4 @@
+import { StoryComposer } from './src/components/StoryComposer';
 import { RetainedTabs } from './src/components/RetainedTabs';
 import { useEffect, useState } from 'react';
 import { monitorScreen } from './src/services/monitoring';
@@ -87,6 +88,7 @@ export default function App() {
   }, [session?.accessToken, session?.user.id, session?.user._id]);
 
   const navigateToCreate = async (target: CreateTarget) => {
+    if (target === 'story') { setCreateIntent('story'); return; }
     if (target === 'seen') {
       setCreateIntent('seen');
       return;
@@ -124,13 +126,14 @@ export default function App() {
       <StatusBar style="light" />
       <NavigationBar style="dark" />
       {session?.accessToken && sessionId !== onboardedUserId ? <OnboardingScreen key={sessionId} session={session} onLogout={logout} onComplete={async user => { const next = { ...session, user }; await authStorage.write(next); setSession(next); setOnboardedUserId(sessionId); }} /> : session?.accessToken ? <CallLifecycle session={session}><>
-        <RetainedTabs key={String(session.user.id || session.user._id || session.user.username || 'session')} activeTab={activeTab} covered={createIntent === 'world' || createIntent === 'experience' || createIntent === 'seen'} renderTab={tab => (
+        <RetainedTabs key={String(session.user.id || session.user._id || session.user.username || 'session')} activeTab={activeTab} covered={createIntent === 'story' || createIntent === 'world' || createIntent === 'experience' || createIntent === 'seen'} renderTab={tab => (
           tab === 'discover' ? <DiscoverScreen session={session} onNavigate={setActiveTab} />
             : tab === 'wall' ? <WallScreen createIntent={createIntent} onCreateIntentHandled={() => setCreateIntent(null)} session={session} onNavigate={setActiveTab} />
               : tab === 'messages' ? <MessagesScreen entryRequest={messagesRequest} initialTab={messagesTab} session={session} onNavigate={setActiveTab} />
                 : tab === 'profile' ? <ProfileScreen onLogout={logout} session={session} onNavigate={setActiveTab} onCreate={navigateToCreate} onDirectAccess={() => { setMessagesTab('direct'); setMessagesRequest(value => value + 1); setActiveTab('messages'); }} />
                   : <SeenScreen session={session} onCreate={navigateToCreate} onNavigate={setActiveTab} onLogout={logout} />
         )} />
+        {createIntent === 'story' ? <StoryComposer accessToken={session.accessToken} onBack={() => setCreateIntent(null)} onDone={() => { setCreateIntent(null); DeviceEventEmitter.emit('profile:refresh'); }} /> : null}
         {createIntent === 'world' ? <WorldFlowScreen session={session} onClose={() => { setCreateIntent(null); DeviceEventEmitter.emit('profile:refresh'); }} onCreatePaidSeen={() => { setPaidSeenFromWorld(true); setCreateIntent('seen'); }} onDirectAccess={() => { setCreateIntent(null); setMessagesTab('direct'); setMessagesRequest(value => value + 1); setActiveTab('messages'); }} /> : null}
         {createIntent === 'experience' ? <CreateExperienceScreen session={session} onClose={() => setCreateIntent(null)} onPublished={() => { setActiveTab('profile'); DeviceEventEmitter.emit('profile:refresh'); }} /> : null}
         {createIntent === 'seen' ? <SeenCreateFlow accessToken={session.accessToken} initialMode={paidSeenFromWorld ? 'ONE_TIME' : null} onClose={() => { setPaidSeenFromWorld(false); setCreateIntent(paidSeenFromWorld ? 'world' : null); }} onPublished={() => { const returnToWorld = paidSeenFromWorld; setPaidSeenFromWorld(false); setCreateIntent(returnToWorld ? 'world' : null); setActiveTab('profile'); }} /> : null}

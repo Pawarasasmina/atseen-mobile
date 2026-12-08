@@ -2,7 +2,7 @@ import { MemberBadges } from '../components/MemberBadges';
 import { useScreenActive } from '../components/RetainedTabs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ReactElement } from 'react';
-import { ActivityIndicator, Alert, DeviceEventEmitter, FlatList, Image, KeyboardAvoidingView, Modal as NativeModal, Platform, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, DeviceEventEmitter, FlatList, Image, Linking, KeyboardAvoidingView, Modal as NativeModal, Platform, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
@@ -26,8 +26,11 @@ type CompatibleModalProps = Omit<ComponentProps<typeof NativeModal>, 'onRequestC
 const Modal = NativeModal as unknown as (props: CompatibleModalProps) => ReactElement;
 import { UniversalGiftPicker } from '../components/UniversalGiftPicker';
 import { ScreenState, SkeletonRows } from '../components/ScreenState';
-import { api, resolveMediaUrl, type PaidCall } from '../services/api';
+import { api, resolveMediaUrl, WEB_BASE_URL, type PaidCall } from '../services/api';
+import { TicketChatCard } from '../components/profile/TicketChatCard';
+import { memberTicketData } from '../utils/memberTicket';
 import { getMessageSocket } from '../services/messageSocket';
+import { clearReadReceipts } from '../utils/privacyPresentation';
 import { colors } from '../theme';
 import { newClientMessageId, relativeTime, userName } from '../utils/format';
 import type { ChatGift, Conversation, DirectAccessWindow, MainTab, Message, MessageGroup, Session, User } from '../types';
@@ -214,7 +217,7 @@ function VideoBubble({ video, mine, onLongPress }: { video?: Message['video']; m
 }
 
 function ReceiptTicks({ read }: { read: boolean }) {
-  return <View accessibilityLabel={read ? 'Read' : 'Delivered'} style={styles.receiptTicks}><Text style={styles.receiptTick}>✓</Text>{read ? <Text style={[styles.receiptTick, styles.receiptTickSecond]}>✓</Text> : null}</View>;
+  return <View accessibilityLabel={read ? 'Read' : 'Delivered'} style={styles.receiptTicks}><Text style={[styles.receiptTick, read && { color: colors.blue }]}>✓</Text>{read ? <Text style={[styles.receiptTick, styles.receiptTickSecond, { color: colors.blue }]}>✓</Text> : null}</View>;
 }
 
 function VideoCircleRecorder({ busy, onClose, onSend, visible }: { busy: boolean; onClose: () => void; onSend: (asset: ImagePicker.ImagePickerAsset) => Promise<void>; visible: boolean }) {
@@ -756,6 +759,19 @@ export function ChatModal({ conversation, onClose, onDirectAccessOpened = () => 
       ? current.map((item) => item.id === message.id || (message.clientMessageId && item.clientMessageId === message.clientMessageId) ? { ...item, ...message } : item)
       : [...current, message]);
   }, [updateMessages]);
+  useEffect(() => {
+    const socket = getMessageSocket(session.accessToken);
+    if (!socket || !conversation) return;
+    const refreshPrivacy = () => {
+      conversationMessageCache.clear();
+      updateMessages(current => clearReadReceipts(current));
+      setLivePresence(undefined);
+      void load();
+      void api.listMessagePresence([otherId], session.accessToken).then(result => setLivePresence(result.items?.[0])).catch(() => undefined);
+    };
+    socket.on('privacy:refresh', refreshPrivacy);
+    return () => { socket.off('privacy:refresh', refreshPrivacy); };
+  }, [conversation, load, otherId, session.accessToken, updateMessages]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     if (loading || !messages.length || !conversation) return undefined;
@@ -1126,6 +1142,18 @@ export function ChatModal({ conversation, onClose, onDirectAccessOpened = () => 
       const chatGift = { id: String(item.gift.giftId || item.gift.id || item.id), name: item.gift.name || 'Gift', stars: Number(item.gift.stars || 0), ...item.gift } as ChatGift;
       return <>{showDay ? <MessageDaySeparator createdAt={item.createdAt} /> : null}<View style={styles.giftMessageCenter}><Pressable onLongPress={() => messageMenu(item, mine)} onPress={() => setGiftViewer(item)} style={styles.animatedGiftCard}><GiftArt gift={chatGift} style={styles.animatedGiftArt} /><Text style={styles.animatedGiftName}>{chatGift.name}</Text><View style={styles.animatedGiftMeta}><Text style={styles.animatedGiftFrom}>{mine ? 'Gift from you' : `Gift from @${conversation?.participant?.username || 'user'}`} · </Text><CoinAmount color={colors.faint} size={9} value={chatGift.stars} /></View>{item.body && item.body !== chatGift.name ? <Text style={styles.animatedGiftNote}>“{item.body}”</Text> : null}<Text style={styles.animatedGiftPlay}>tap to play</Text><Text style={styles.animatedGiftReceipt}>{messageClock(item.createdAt)}{mine ? item.readAt ? ' · ✓✓' : ' · ✓' : ''}</Text></Pressable></View></>;
     }
+    const ticket = item.sharedContent?.contentType === 'ticket' ? memberTicketData({ memberNumber: item.sharedContent.ticket?.number, city: item.sharedContent.ticket?.city, joinedAt: item.sharedContent.ticket?.joinedAt }) : null;
+    if (ticket) return <>{showDay ? <MessageDaySeparator createdAt={item.createdAt} /> : null}<Pressable onPress={() => selectedMessageIds.size ? messageMenu(item, mine) : undefined} style={[styles.bubbleWrap, mine && styles.bubbleWrapMine, selectedMessageIds.has(item.id) && styles.selectedMessageWrap]}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Open shared member ticket profile" onLongPress={() => messageMenu(item, mine)} onPress={() => { const route = item.sharedContent?.route; if (selectedMessageIds.size) messageMenu(item, mine); else if (route?.startsWith('/profile/')) Linking.openURL(`${WEB_BASE_URL}${route}`).catch(() => Alert.alert('Could not open profile', 'Please try again.')); }} style={{ maxWidth: '84%' }}>
+        {item.replyTo ? <View style={styles.replyQuote}><Text style={styles.replyName}>{item.replyTo.senderId === myId ? 'You' : userName(conversation?.participant)}</Text><Text numberOfLines={1} style={styles.replyBody}>{item.replyTo.body}</Text></View> : null}
+        {item.forwarded ? <Text style={styles.forwarded}>Forwarded</Text> : null}
+        {item.body ? <Text style={[styles.bubbleText, { color: '#FFF', marginBottom: 6 }]}>{item.body}</Text> : null}
+        <TicketChatCard ticket={ticket} title={item.sharedContent?.title} previewText={item.sharedContent?.previewText} width={270} />
+        <View style={styles.bubbleMeta}><Text style={styles.bubbleMetaTime}>{messageClock(item.createdAt)}</Text>{mine ? <ReceiptTicks read={Boolean(item.readAt)} /> : null}</View>
+        {reaction ? <View style={[styles.reactionBadge, mine && styles.reactionBadgeMine]}><MessageReactionGlyph emoji={reaction} size={14} textStyle={styles.reactionText} /></View> : null}
+      </Pressable>
+      {selectedMessageIds.size ? <View style={[styles.messageSelectionMark, selectedMessageIds.has(item.id) && styles.messageSelectionMarkActive]}>{selectedMessageIds.has(item.id) ? <Ionicons color={colors.bg} name="checkmark" size={13} /> : null}</View> : null}
+    </Pressable></>;
     return <>{showDay ? <MessageDaySeparator createdAt={item.createdAt} /> : null}<Pressable onPress={() => selectedMessageIds.size ? messageMenu(item, mine) : undefined} style={[styles.bubbleWrap, mine && styles.bubbleWrapMine, selectedMessageIds.has(item.id) && styles.selectedMessageWrap]}>
       {item.storyReply ? <View style={[styles.storyReplyWrap, mine && styles.bubbleWrapMine]}><Text style={styles.storyReplyLabel}>{item.storyReply.worldId ? (mine ? 'You replied to their World story' : 'Replied to your World story') : (mine ? 'You reacted to their story' : 'Reacted to your story')}</Text><Pressable onLongPress={() => messageMenu(item, mine)} style={styles.storyReplyCard}>{storyImage ? <Image source={{ uri: storyImage }} style={styles.storyReplyImage} /> : <View style={styles.storyUnavailable}><Ionicons color={colors.faint} name="time-outline" size={24} /><Text style={styles.storyUnavailableText}>Story unavailable</Text></View>}<Text style={styles.storyTime}>{relativeTime(item.createdAt)} {mine ? '✓✓' : ''}</Text></Pressable>{item.storyReply.worldId ? <View style={[styles.bubble, mine && styles.bubbleMine]}><Text style={styles.bubbleText}>{item.body}</Text></View> : <Text style={[styles.storyReaction, mine && styles.storyReactionMine]}>{item.storyReply.reaction || '❤️'}</Text>}</View> : <Pressable onLongPress={() => messageMenu(item, mine)} style={[styles.bubble, item.mediaType === 'gift' && styles.giftMessageBubble, item.mediaType === 'video' && styles.videoMessageShell, mine && item.mediaType !== 'video' && styles.bubbleMine]}>
         {item.replyTo ? <View style={[styles.replyQuote, mine && styles.replyQuoteMine]}><Text style={[styles.replyName, mine && styles.bubbleTextMine]}>{item.replyTo.senderId === myId ? 'You' : userName(conversation?.participant)}</Text><Text numberOfLines={1} style={[styles.replyBody, mine && styles.mediaDurationMine]}>{item.replyTo.body}</Text></View> : null}
@@ -1406,6 +1434,12 @@ export function MessagesScreen({ onNavigate, session, initialTab = 'all', entryR
       if (!row?.userId) return;
       setPresence((current) => ({ ...current, [String(row.userId)]: { ...current[String(row.userId)], ...row } }));
     };
+    const refreshPrivacy = () => {
+      conversationMessageCache.clear();
+      setConversations(current => clearReadReceipts(current));
+      setPresence({});
+      refresh();
+    };
     const hideConversation = ({ otherUserId, hiddenForUserId }: { otherUserId?: string; hiddenForUserId?: string }) => {
       if (!otherUserId || hiddenForUserId !== String(session.user.id || session.user._id)) return;
       setConversations((current) => current.filter((item) => item.id !== otherUserId));
@@ -1416,6 +1450,7 @@ export function MessagesScreen({ onNavigate, session, initialTab = 'all', entryR
     socket.on('conversation:status', updateStatus);
     socket.on('conversation:hidden', hideConversation);
     socket.on('presence:update', updatePresence);
+    socket.on('privacy:refresh', refreshPrivacy);
     socket.on('direct-access:updated', refresh);
     socket.on('direct-access:opened', refresh);
     return () => {
@@ -1424,6 +1459,7 @@ export function MessagesScreen({ onNavigate, session, initialTab = 'all', entryR
       socket.off('conversation:status', updateStatus);
       socket.off('conversation:hidden', hideConversation);
       socket.off('presence:update', updatePresence);
+      socket.off('privacy:refresh', refreshPrivacy);
       socket.off('direct-access:updated', refresh);
       socket.off('direct-access:opened', refresh);
     };
