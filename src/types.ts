@@ -1,4 +1,8 @@
 export type User = {
+  signalOccurredAt?: string | null;
+  mutual?: boolean;
+  memberBadgeContextCreatorId?: string | null;
+  memberBadges?: { worldId: string; creatorId: string; creatorName: string; creatorUsername?: string; memberNumber: number; label: string }[];
   id?: string;
   _id?: string;
   name?: string;
@@ -37,8 +41,8 @@ export type SeenComment = { id: string; text: string; createdAt?: string; author
 export type Engagement = { reactionCount?: number; reactionBreakdown?: Record<string, number>; topReactions?: string[]; reactors?: { id: string; reaction?: string; user?: User }[]; privateShareCount?: number; commentCount?: number; shareCount?: number; saveCount?: number; viewCount?: number; viewerReaction?: string | null; viewerShared?: boolean; viewerSaved?: boolean; comments?: SeenComment[] };
 export type SeenMedia = { assetId?: string; secureUrl?: string; url?: string; playbackUrl?: string; iosPlaybackUrl?: string; mobileDataUrl?: string; thumbnailUrl?: string; posterUrl?: string; mediaType?: string; resourceType?: string; type?: string; mimeType?: string; format?: string; duration?: number; durationSeconds?: number; width?: number; height?: number };
 export type SeenBlock = { id?: string; type?: string; order?: number; text?: string; url?: string; label?: string; media?: SeenMedia; metadata?: Record<string, unknown> };
-export type SeenChapter = { stableChapterId?: string; id?: string; order?: number; title?: string; isPreview?: boolean; locked?: boolean; blocks?: SeenBlock[]; releaseMode?: 'IMMEDIATE' | 'SCHEDULED'; releaseAt?: string | null };
-export type Seen = { id?: string; _id?: string; kind?: string; title?: string; summary?: string; description?: string; category?: string; publishedAt?: string; status?: string; previousSeen?: Seen | null; coverMedia?: SeenMedia; introMedia?: SeenMedia; creator?: User & { verified?: boolean; location?: string }; chapters?: SeenChapter[]; engagement?: Engagement; access?: string; statusVersion?: number; createdAt?: string; updatedAt?: string; isPinned?: boolean; series?: { id?: string; name?: string } | null; seriesId?: string | null; allowDownload?: boolean; ownerCount?: number; pricing?: { mode?: string; starsAmount?: number | null }; nextSeen?: Seen | null };
+export type SeenChapter = { stableChapterId?: string; id?: string; order?: number; title?: string; isPreview?: boolean; worldBonus?: boolean; locked?: boolean; blocks?: SeenBlock[]; releaseMode?: 'IMMEDIATE' | 'SCHEDULED'; releaseAt?: string | null };
+export type Seen = { id?: string; _id?: string; kind?: string; title?: string; summary?: string; description?: string; category?: string; tags?: string[]; captionsEnabled?: boolean; publishedAt?: string; status?: string; previousSeen?: Seen | null; coverMedia?: SeenMedia; introMedia?: SeenMedia; creator?: User & { verified?: boolean; location?: string }; chapters?: SeenChapter[]; engagement?: Engagement; access?: string; statusVersion?: number; createdAt?: string; updatedAt?: string; isPinned?: boolean; series?: { id?: string; name?: string } | null; seriesId?: string | null; allowDownload?: boolean; ownerCount?: number; pricing?: { mode?: string; starsAmount?: number | null }; nextSeen?: Seen | null };
 export type PublicationMedia = SeenMedia & { assetId: string; resourceType: 'image' | 'video' | 'raw'; mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE'; secureUrl: string; thumbnailUrl?: string; format?: string; bytes?: number };
 export type ChapterBlock = SeenBlock & { id: string; type: 'TEXT' | 'HIGHLIGHT' | 'KEY_POINT' | 'LIST' | 'POLL' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'LINK'; order: number; media?: PublicationMedia };
 export type ExperiencePublication = Seen & {
@@ -59,7 +63,29 @@ export type ExperiencePublication = Seen & {
   status?: string;
   statusVersion?: number;
   draftVersion?: number;
+  ownerWelcomeNote?: string;
+  firstMonthOfferEnabled?: boolean;
+  directAccessIncluded?: boolean;
+  directAccessIncludedReplies?: number;
+  commentsEnabled?: boolean;
+  includedExperienceIds?: string[];
+  worldWelcomeVoiceMedia?: SeenMedia | null;
+  privateCircles?: { id: string; name: string; description?: string; memberCount?: number; talkingNow?: number; memberPreview?: User[] }[];
+  creatorVisibleFeedback?: string;
 };
+
+export type WorldManagement = {
+  seatStatus: { capacity: number | null; foundingCapacity?: number; occupiedSeats: number; unlimited: boolean; waitingListCount?: number; waitingListAvailable?: boolean; waveSize?: number };
+  subscription: { priceStars: number | null; pricePresets?: number[]; firstMonthOfferEnabled?: boolean; directAccessIncluded?: boolean; directAccessIncludedReplies?: number };
+  directAccess?: { waiting?: number; memberPriority?: boolean; includedReplies?: number };
+  comments?: { enabled?: boolean; count?: number };
+  stories?: { previewLimit?: number; freePreviewCount?: number; items?: SeenChapter[] };
+  includedExperiences?: ExperiencePublication[];
+  moderators?: User[];
+  moderatorLimit?: number;
+  analytics?: { views?: number; residents?: number; owners?: number; comments?: number; shares?: number; todayViews?: number; readToEnd?: number; weekChangePercent?: number; creatorEarningsUsd30d?: number; creatorEarningsStars30d?: number; estimatedRecurringStars?: number; daily?: { date: string; views: number; current?: boolean }[] };
+};
+export type WorldPricing = { currentPrice: number; canChangePrice: boolean; nextPriceChangeAt?: string | null; tiers: { coins: number; available: boolean; locked?: boolean; reason?: string; payout?: { amount: number; currency: string } }[]; copy?: { description?: string; helper?: string } };
 
 export type DiscoverStory = { id: string; mediaUrl?: string; image?: string; thumbnailUrl?: string; mediaType?: string; caption?: string; duration?: number; viewed?: boolean; owner?: User; createdAt?: string; allowReactions?: boolean; allowReplies?: boolean; allowSharing?: boolean; audience?: string; editorMetadata?: { flattened?: boolean; sharedCard?: import('./utils/sharedNoteStory').SharedNoteCard; sourceStoryId?: string; mentions?: { userId?: string }[] }; viewerReaction?: string | null };
 export type DiscoverWorld = { id?: string; title?: string; route?: string; peopleCount?: number; memberCount?: number };
@@ -170,7 +196,7 @@ export type Message = {
   openedAt?: string | null;
   expiresAt?: string | null;
   deletedAt?: string | null;
-  storyReply?: { storyId?: string; imageUrl?: string; caption?: string; reaction?: string } | null;
+  storyReply?: { worldId?: string; worldBlockId?: string; storyId?: string; imageUrl?: string; caption?: string; reaction?: string } | null;
   createdAt?: string;
   locked?: boolean;
 };
@@ -237,6 +263,7 @@ export type UnifiedProfile = {
     friendInviteRingEarned?: boolean;
     memberNumber?: number;
     showMemberNumber?: boolean;
+    savedPlacesVisibility?: 'everyone' | 'followers' | 'only_me';
     displayName?: string;
     cover?: string;
     bio?: string;
@@ -245,7 +272,7 @@ export type UnifiedProfile = {
     location?: string;
     verified?: boolean;
     isCreator?: boolean;
-    directAccess?: { enabled?: boolean; priceStars?: number; durationHours?: number; messageLimit?: number; callEnabled?: boolean; callPriceStars?: number; callDurationMinutes?: number };
+    directAccess?: { enabled?: boolean; priceStars?: number; durationHours?: number; messageLimit?: number; callEnabled?: boolean; callPriceStars?: number; callDurationMinutes?: number; typicalReplyHours?: number | null };
     creatorApprovalStatus?: string | null;
     creatorApplicationStatus?: string | null;
   };
@@ -264,8 +291,8 @@ export type UnifiedProfile = {
 };
 
 export type ProfileViewers = { seenTodayCount?: number; worldVisitorCount?: number; signals?: { id: string; createdAt?: string; description?: string; actor?: User }[] };
-export type Dream = { id?: string; emoji?: string; title?: string; reason?: string; photo?: { url: string } | null; supporters?: User[]; completedAt?: string | null; goalStars?: number; receivedStars?: number; supporterCount?: number; cameTrueCount?: number; status?: string; version?: number };
-export type DreamData = { dream?: Dream | null; gifts?: { id: string; name?: string; stars?: number; imageUrl?: string }[] };
+export type Dream = { id?: string; emoji?: string; title?: string; reason?: string; photo?: { url: string } | null; supporters?: User[]; completedAt?: string | null; goalStars?: number; receivedStars?: number; supporterCount?: number; cameTrueCount?: number; status?: string; version?: number; acceptingGifts?: boolean; quietSupporterCount?: number };
+export type DreamData = { dream?: Dream | null; gifts?: ChatGift[] };
 
 export type MainTab = 'seen' | 'discover' | 'wall' | 'messages' | 'profile';
 export type CreateTarget = 'seen' | 'experience' | 'story' | 'note' | 'world';

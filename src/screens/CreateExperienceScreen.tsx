@@ -9,6 +9,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { api, resolveMediaUrl, type ChapterPayload, type ExperienceDraftPayload, type PickedUpload } from '../services/api';
 import { colors } from '../theme';
 import type { ExperiencePublication, SeenBlock, SeenChapter, Session } from '../types';
+import { GlobalLocationSheet } from '../components/WallLocationSheet';
 
 const CATEGORIES = ['Travel', 'Fitness', 'Lifestyle', 'Business', 'Tech', 'Psychology', 'Fashion', 'Beauty', 'Wellness', 'Food'];
 const PRICE_PRESETS = [90, 190, 290];
@@ -580,6 +581,7 @@ function BlockFormModal({ block, mode, onClose, onSave }: { block?: LocalBlock |
   };
 
   const tight = mode === 'LINK' || mode === 'KEY_POINT';
+  if (mode === 'KEY_POINT') return <GlobalLocationSheet visible value={primary} onClose={onClose} onSelect={(place) => onSave({ ...(block || {}), id: block?.id || id(), metadata: { ...(block?.metadata || {}), location: { label: place.label } }, text: place.label, type: 'KEY_POINT' })} />;
   return <Modal animationType="slide" transparent visible={Boolean(mode)} onRequestClose={onClose}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.editorModalLayer}><Pressable onPress={onClose} style={styles.editorScrim} /><View style={tight ? styles.editorTightSheet : styles.editorFormSheet}>{tight ? <View style={styles.tightInputRow}><TextInput autoCapitalize={mode === 'LINK' ? 'none' : 'words'} keyboardType={mode === 'LINK' ? 'url' : 'default'} onChangeText={setPrimary} onSubmitEditing={submit} placeholder={mode === 'LINK' ? 'Paste a link...' : 'Place - e.g. Lisbon, Alfama'} placeholderTextColor={colors.faint} returnKeyType="done" style={styles.tightInput} value={primary} /><Pressable disabled={!primary.trim()} onPress={submit} style={styles.tightAdd}><Text style={[styles.tightAddText, !primary.trim() && styles.tightAddTextOff]}>Add</Text></Pressable></View> : <><View style={styles.sheetHandle} /><View style={styles.formHeader}><Text style={styles.formTitle}>{mode === 'LIST' ? 'List' : 'Poll'}</Text><Pressable onPress={onClose}><Ionicons color={colors.muted} name="close" size={22} /></Pressable></View>{mode === 'POLL' ? <TextInput onChangeText={setPrimary} placeholder="Ask something..." placeholderTextColor={colors.faint} style={styles.editorFormInput} value={primary} /> : null}<View style={styles.formList}>{items.map((item, itemIndex) => <View key={itemIndex} style={styles.formItemRow}><TextInput onChangeText={(value) => setItems((current) => current.map((entry, entryIndex) => entryIndex === itemIndex ? value : entry))} placeholder={`${mode === 'POLL' ? 'Option' : 'Item'} ${itemIndex + 1}`} placeholderTextColor={colors.faint} style={[styles.editorFormInput, styles.formItemInput]} value={item} /></View>)}</View><Pressable onPress={() => setItems((current) => [...current, ''])} style={styles.formAdd}><Text style={styles.formAddText}>+ {mode === 'POLL' ? 'Option' : 'Item'}</Text></Pressable><Pressable onPress={submit} style={styles.formDone}><Text style={styles.formDoneText}>Add</Text></Pressable></>}</View></KeyboardAvoidingView></Modal>;
 }
 

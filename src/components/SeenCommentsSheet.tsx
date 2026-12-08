@@ -1,3 +1,4 @@
+import { MemberBadges } from './MemberBadges';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, Animated, FlatList, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -66,7 +67,7 @@ export function SeenCommentsSheet({ visible, id, accessToken, engagement, onUpda
         {loading && !rows.length ? <View style={s.loading}><ActivityIndicator color={colors.blue} /></View> : <FlatList ref={list} style={s.list} contentContainerStyle={s.listContent} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" data={rows} keyExtractor={({ comment }) => String(comment.id)} ListEmptyComponent={<View style={s.empty}><Text style={s.emptyTitle}>No comments yet</Text><Text style={s.emptyText}>Start the conversation.</Text></View>} renderItem={({ item: row }) => {
           const comment = row.comment, reacted = Boolean(comment.viewerReaction), author = firstName(userName(comment.author));
           return <View style={[s.comment, row.nested && s.nested]}><Avatar size={row.nested ? 20 : 24} user={comment.author} /><View style={s.copy}>
-            <Text style={s.commentText}><Text style={s.author}>{author}</Text>{'  '}{row.nested && row.parentAuthor?.username ? <Text style={s.mention}>@{row.parentAuthor.username} </Text> : null}{comment.text}</Text>
+            <Text style={s.commentText}><Text style={s.author}>{author}</Text><MemberBadges user={comment.author} />{'  '}{row.nested && row.parentAuthor?.username ? <Text style={s.mention}>@{row.parentAuthor.username} </Text> : null}{comment.text}</Text>
             {comment.audio?.url ? <SeenAudio uri={comment.audio.url} active={visible} /> : null}
             <View style={s.commentActions}><Pressable accessibilityRole="button" accessibilityLabel={`${reacted ? 'Unlike' : 'Like'} comment by ${author}`} accessibilityState={{ selected: reacted, disabled: Boolean(pending) }} disabled={Boolean(pending)} hitSlop={6} onPress={() => commit(comment.id, () => api.reactToSeenComment(id, comment.id, reacted, accessToken))} style={s.like}>{pending === comment.id ? <ActivityIndicator color={colors.blue} size="small" /> : <Ionicons name={reacted ? 'heart' : 'heart-outline'} color={reacted ? '#E54859' : colors.faint} size={12} />}<Text style={[s.count, reacted && s.liked]}>{comment.reactionCount ? compact(comment.reactionCount) : ''}</Text></Pressable><Pressable accessibilityLabel={`Reply to ${author}`} disabled={Boolean(pending)} hitSlop={6} onPress={() => beginReply(comment)}><Text style={s.reply}>Reply</Text></Pressable></View>
           </View></View>;

@@ -6,7 +6,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { api } from '../services/api';
 import { colors } from '../theme';
 import { StoryComposer } from './StoryComposer';
-import { SeenComposer } from './SeenComposer';
+import { SeenCreateFlow } from './SeenCreateFlow';
 
 type Kind = 'seen' | 'experience' | 'story' | 'note' | 'world';
 type Asset = { uri: string; name: string; type: string };
@@ -68,10 +68,10 @@ export function CreateContentSheet({ accessToken, visible, onClose, onCreated }:
     setBusy(true);
     try {
       if (kind === 'seen' && asset) {
-        const draft = (await api.createSeenDraft({ title: title.trim(), summary: summary.trim(), category }, accessToken)).publication;
+        const draft = (await api.createSeenDraft({ title: title.trim(), summary: summary.trim(), category, pricing: { mode: 'FREE', starsAmount: null, presetId: null } }, accessToken)).publication;
         const cover = await api.uploadSeenCover(draft.id, asset, draft.statusVersion, accessToken);
         let version = cover.publication.statusVersion;
-        for (const chapter of chapters) { await api.addSeenChapter(draft.id, chapter.title.trim(), [{ id: `text-${Date.now()}`, type: 'TEXT', order: 0, text: chapter.text.trim() }], version, accessToken); version += 1; }
+        for (const chapter of chapters) { await api.addSeenChapter(draft.id, chapter.title.trim(), [{ id: `text-${Date.now()}`, type: 'TEXT', order: 0, text: chapter.text.trim() }], version, true, false, accessToken); version += 1; }
         await api.submitSeen(draft.id, version, accessToken);
       }
       if (kind === 'note') await api.createNote(note.trim(), context, location.trim(), asset, accessToken);
@@ -81,7 +81,7 @@ export function CreateContentSheet({ accessToken, visible, onClose, onCreated }:
   };
 
   if (visible && kind === 'story') return <Modal animationType="fade" onRequestClose={() => setKind(null)} visible><StoryComposer accessToken={accessToken} onBack={() => setKind(null)} onDone={() => { reset(); onClose(); onCreated(); }} /></Modal>;
-  if (visible && kind === 'seen') return <Modal animationType="slide" onRequestClose={() => setKind(null)} visible><SeenComposer accessToken={accessToken} onBack={() => setKind(null)} onPublished={() => { reset(); onClose(); onCreated(); }} /></Modal>;
+  if (visible && kind === 'seen') return <Modal animationType="slide" onRequestClose={() => setKind(null)} visible><SeenCreateFlow accessToken={accessToken} onClose={() => setKind(null)} onPublished={() => { reset(); onClose(); onCreated(); }} /></Modal>;
   if (false && visible && kind === 'seen' && asset) return <Modal animationType="slide" onRequestClose={() => setKind(null)} visible>{previewing ? <SeenPreview asset={asset} chapters={chapters} summary={summary} title={title} onBack={() => setPreviewing(false)} /> : <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.composer}>
     <View style={s.head}><Pressable onPress={() => setKind(null)} style={s.round}><Ionicons color="#fff" name="chevron-back" size={22} /></Pressable><View style={s.headCopy}><Text style={s.headTitle}>New Seen</Text><Text numberOfLines={1} style={s.intro}>Seen — a post made of chapters. People walk it like a small story.</Text></View>{chapters.length ? <Pressable onPress={() => setPreviewing(true)} style={s.pill}><Ionicons color={colors.muted} name="eye-outline" size={13} /><Text style={s.pillText}>Preview</Text></Pressable> : null}</View>
     <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>

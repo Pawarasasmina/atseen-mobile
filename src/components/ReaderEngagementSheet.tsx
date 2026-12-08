@@ -1,11 +1,13 @@
+import { MemberBadges } from './MemberBadges';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, SafeAreaView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { api, resolveMediaUrl } from '../services/api';
 import { colors } from '../theme';
 import type { Engagement, SeenComment } from '../types';
+import { seenReactions } from '../utils/seenReactions';
 
-export const reactions = [
+export const legacyReactions = [
   { key: 'LIKE', label: 'Support', icon: '🤝' },
   { key: 'LOVE', label: 'Love', icon: '❤️' },
   { key: 'FIRE', label: 'Fire', icon: '🔥' },
@@ -22,6 +24,7 @@ export const reactions = [
   { key: 'HUNDRED', label: 'One hundred', icon: '💯' },
   { key: 'SPARKLES', label: 'Sparkles', icon: '✨' },
 ] as const;
+export const reactions = seenReactions;
 
 export function ReactionSummary({ engagement }: { engagement: Engagement }) {
   const keys = (engagement.topReactions?.length ? engagement.topReactions : ['LIKE']).slice(0, 3);
@@ -113,7 +116,7 @@ export function EngagementSheet({ accessToken, engagement, id, inlineComments = 
 function CommentRow({ item, nested = false, onReact, onReply }: { item: SeenComment; nested?: boolean; onReact: (item: SeenComment) => void; onReply: (item: SeenComment) => void }) {
   const name = item.author?.name || item.author?.username || 'User';
   const icons = (item.topReactions || []).slice(0, 3).map((key) => reactions.find((reaction) => reaction.key === key)?.icon).join('') || '🤝';
-  return <View style={nested ? styles.replyIndent : undefined}><View style={styles.comment}>{item.author?.avatar ? <Image source={{ uri: resolveMediaUrl(item.author.avatar) }} style={styles.avatarImage} /> : <View style={styles.avatar}><Text style={styles.initial}>{name[0]?.toUpperCase()}</Text></View>}<View style={styles.commentCopy}><View style={styles.commentHead}><Text style={styles.commentName}>{name}</Text><Text style={styles.commentTime}>{relativeTime(item.createdAt)}</Text></View><Text style={styles.commentText}>{item.text}</Text><View style={styles.commentActions}><Pressable onPress={() => onReact(item)} style={styles.commentReaction}><Text style={styles.commentReactionSmall}>{icons}</Text><Text style={[styles.commentActionText, item.viewerReaction && styles.commentActionActive]}>{item.reactionCount || 0}</Text></Pressable>{nested ? null : <Pressable onPress={() => onReply(item)}><Text style={styles.commentActionText}>Reply</Text></Pressable>}</View></View></View>{(item.replies || []).map((reply) => <CommentRow item={reply} key={reply.id} nested onReact={onReact} onReply={onReply} />)}</View>;
+  return <View style={nested ? styles.replyIndent : undefined}><View style={styles.comment}>{item.author?.avatar ? <Image source={{ uri: resolveMediaUrl(item.author.avatar) }} style={styles.avatarImage} /> : <View style={styles.avatar}><Text style={styles.initial}>{name[0]?.toUpperCase()}</Text></View>}<View style={styles.commentCopy}><View style={styles.commentHead}><Text style={styles.commentName}>{name}</Text><MemberBadges user={item.author} /><Text style={styles.commentTime}>{relativeTime(item.createdAt)}</Text></View><Text style={styles.commentText}>{item.text}</Text><View style={styles.commentActions}><Pressable onPress={() => onReact(item)} style={styles.commentReaction}><Text style={styles.commentReactionSmall}>{icons}</Text><Text style={[styles.commentActionText, item.viewerReaction && styles.commentActionActive]}>{item.reactionCount || 0}</Text></Pressable>{nested ? null : <Pressable onPress={() => onReply(item)}><Text style={styles.commentActionText}>Reply</Text></Pressable>}</View></View></View>{(item.replies || []).map((reply) => <CommentRow item={reply} key={reply.id} nested onReact={onReact} onReply={onReply} />)}</View>;
 }
 
 function relativeTime(value?: string) { if (!value) return ''; const seconds = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 1000)); if (seconds < 60) return 'now'; if (seconds < 3600) return `${Math.floor(seconds / 60)}m`; if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`; return `${Math.floor(seconds / 86400)}d`; }

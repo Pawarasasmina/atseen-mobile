@@ -21,7 +21,7 @@ function MapPreview({ place }: { place: WallPlace }) {
   </View>;
 }
 
-export function WallLocationSheet({ visible, value, onClose, onSelect }: { visible: boolean; value: string; onClose: () => void; onSelect: (place: WallPlace) => void }) {
+export function GlobalLocationSheet({ visible, value, onClose, onSelect }: { visible: boolean; value: string; onClose: () => void; onSelect: (place: WallPlace) => void }) {
   const [selected, setSelected] = useState<WallPlace>(worldwide);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<WallPlace[]>([]);
@@ -65,7 +65,7 @@ export function WallLocationSheet({ visible, value, onClose, onSelect }: { visib
     <Pressable accessibilityRole="button" accessibilityLabel="Close area picker" onPress={onClose} style={StyleSheet.absoluteFill} />
     <SafeAreaView edges={['top', 'left', 'right']} style={s.safe}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.keyboard}>
       <SafeAreaView edges={['bottom']} style={s.sheet}>
-        <View style={s.handle} /><View style={s.header}><Text style={s.title}>Your area</Text><Pressable accessibilityRole="button" accessibilityLabel="Close area picker" onPress={onClose} style={s.close}><Ionicons name="close" size={19} color={colors.muted} /></Pressable></View>
+        <View style={s.handle} /><View style={s.header}><Text style={s.title}>Location</Text><Pressable accessibilityRole="button" accessibilityLabel="Close location picker" onPress={onClose} style={s.close}><Ionicons name="close" size={19} color={colors.muted} /></Pressable></View>
         <MapPreview place={selected} />
         <View style={s.search}><Ionicons name="search-outline" size={18} color={colors.faint} /><TextInput accessibilityLabel="Search a city, district or place" placeholder="Search a city, district or place" placeholderTextColor={colors.faint} value={query} onChangeText={setQuery} maxLength={120} style={s.input} autoCorrect={false} />{query ? <Pressable accessibilityLabel="Clear location search" hitSlop={8} onPress={() => setQuery('')}><Ionicons name="close-circle" color={colors.faint} size={18} /></Pressable> : null}</View>
         <ScrollView keyboardShouldPersistTaps="handled" style={s.list}>
@@ -80,6 +80,7 @@ export function WallLocationSheet({ visible, value, onClose, onSelect }: { visib
     </KeyboardAvoidingView></SafeAreaView>
   </View></SafeAreaProvider></Modal>;
 }
+export const WallLocationSheet = GlobalLocationSheet;
 const s = StyleSheet.create({
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,.65)', justifyContent: 'flex-end' }, safe: { maxHeight: '88%' }, keyboard: { flexShrink: 1 }, sheet: { flexShrink: 1, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: 20, backgroundColor: '#0D1014', paddingBottom: 16 },
   handle: { width: 32, height: 4, borderRadius: 3, backgroundColor: 'rgba(255,255,255,.28)', alignSelf: 'center', marginTop: 12, marginBottom: 12 }, header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }, title: { color: colors.text, fontSize: 20, fontWeight: '800', letterSpacing: -.4 }, close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },

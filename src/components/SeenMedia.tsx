@@ -1,3 +1,4 @@
+import { useScreenActive } from './RetainedTabs';
 import { useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { VideoView, useVideoPlayer } from 'expo-video';
@@ -20,6 +21,7 @@ function SeenVideo({ uri, active, cover, duration }: { uri: string; active: bool
 }
 
 export function SeenMedia({ media, active = true, cover = false }: { media?: Media; active?: boolean; cover?: boolean }) {
+  const screenActive = useScreenActive(); active = active && screenActive;
   const uri = resolveMediaUrl(seenMediaSource(media));
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [uri]);
@@ -30,6 +32,7 @@ export function SeenMedia({ media, active = true, cover = false }: { media?: Med
 }
 
 export function SeenAudio({ uri, active }: { uri: string; active: boolean }) {
+  const screenActive = useScreenActive(); active = active && screenActive;
   const player = useAudioPlayer(active ? { uri: resolveMediaUrl(uri) } : null);
   const status = useAudioPlayerStatus(player);
   useEffect(() => { if (!active) player.pause(); }, [active, player]);

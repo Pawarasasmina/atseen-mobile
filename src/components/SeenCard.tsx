@@ -1,5 +1,6 @@
+import { useScreenActive } from './RetainedTabs';
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
-import { ActivityIndicator, Alert, DeviceEventEmitter, Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, DeviceEventEmitter, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { api, getCurrentViewerId, resolveMediaUrl, WEB_BASE_URL } from '../services/api';
 import { colors } from '../theme';
@@ -11,7 +12,9 @@ import { SeenAudio, SeenMedia } from './SeenMedia';
 import { SeenPoll } from './SeenPoll';
 import { SeenReactionButton } from './SeenReactionPicker';
 import { SeenOptionsSheet } from './SeenOptionsSheet';
+import { UniversalReportSheet } from './UniversalReportSheet';
 import { ownsSeen } from '../utils/seenMenu';
+import { quickSeenReactions } from '../utils/seenReactions';
 import { hideSeenArrows, showSeenArrows, seenArrowsVisible, subscribeSeenArrows } from '../utils/seenArrowVisibility';
 import type { Engagement, Seen, SeenBlock } from '../types';
 
@@ -63,6 +66,7 @@ export function SeenCard(props: Props) {
 }
 
 function SeenCardBody({ accessToken = '', item, viewerId, active = true, onEngagementChange, onOpen, onHidden, onPublicationChange }: Props) {
+  const screenActive = useScreenActive();
   const id = seenId(item), chapters = orderedChapters(item), title = item.title || 'Untitled Seen';
   const [page, setPage] = useState(0), [width, setWidth] = useState(0);
   const pageRef = useRef(0);
@@ -71,7 +75,8 @@ function SeenCardBody({ accessToken = '', item, viewerId, active = true, onEngag
   const [heights, setHeights] = useState<Record<number, number>>({});
   const [engagement, setEngagement] = useState<Engagement>(item.engagement || {});
   const [sheet, setSheet] = useState<'comments' | 'reactions' | null>(null);
-  const [shareOpen, setShareOpen] = useState(false), [menuOpen, setMenuOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false), [menuOpen, setMenuOpen] = useState(false), [contextOpen, setContextOpen] = useState(false), [reportOpen, setReportOpen] = useState(false);
+  const reportAfterContextDismiss = useRef(false);
   const [pending, setPending] = useState(''), [notice, setNotice] = useState('');
   const [repostFeedback, setRepostFeedback] = useState('');
   const engagementRevision = useRef(0);
@@ -101,11 +106,11 @@ function SeenCardBody({ accessToken = '', item, viewerId, active = true, onEngag
   }, [repostFeedback]);
   useEffect(() => { setRepostFeedback(''); setNotice(''); }, [id]);
   useEffect(() => {
-    if (!active || !id) return;
+    if (!screenActive || !active || !id) return;
     let alive = true; const revision = engagementRevision.current;
     api.getSeenEngagement(id, accessToken).then((result) => { if (alive && engagementRevision.current === revision && !busy.current) setEngagement(result.engagement); }).catch(() => {});
     return () => { alive = false; };
-  }, [active, id, accessToken]);
+  }, [screenActive, active, id, accessToken]);
   useEffect(() => { pageRef.current = 0; setPage(0); setHeights({}); tracked.current = ''; pager.current?.scrollTo({ x: 0, animated: false }); }, [id]);
   useEffect(() => { if (!active) { pageRef.current = 0; setPage(0); pager.current?.scrollTo({ x: 0, animated: false }); } }, [active]);
   useEffect(() => { pager.current?.scrollTo({ x: width * page, animated: false }); }, [width]);
@@ -144,12 +149,12 @@ function SeenCardBody({ accessToken = '', item, viewerId, active = true, onEngag
       onTouchCancel={() => { touch.current = null; hideSeenArrows(); }}
     ><ScrollView ref={pager} horizontal pagingEnabled directionalLockEnabled nestedScrollEnabled showsHorizontalScrollIndicator={false} style={{ height: heights[page] || heights[0] || 520 }} contentContainerStyle={s.pager} onMomentumScrollEnd={(event) => go(Math.round(event.nativeEvent.contentOffset.x / width), false)}>
       <View style={[s.page, { width }]} onLayout={(event) => measure(0, event.nativeEvent.layout.height)}>
-        <View style={s.hero}><Pressable accessibilityLabel="Read first chapter" onPress={() => chapters.length ? go(1) : onOpen?.(item)} style={s.cover}><SeenMedia media={item.coverMedia || item.introMedia} cover active={active && page === 0} /></Pressable><Pressable accessibilityRole="button" accessibilityLabel={`Read ${title}`} onPress={() => chapters.length ? go(1) : onOpen?.(item)} style={s.copy}>{item.category ? <Text numberOfLines={1} style={s.category}>{item.category.toUpperCase()}</Text> : null}<Text style={s.title}>{title}</Text><Text style={s.meta}>{chapters.length} {chapters.length === 1 ? 'chapter' : 'chapters'} · ~{seenReadMinutes(item)} min</Text>{item.summary || item.description ? <Text numberOfLines={4} style={s.summary}>{item.summary || item.description}</Text> : null}</Pressable></View>
+        <View style={s.hero}><Pressable accessibilityLabel="Read first chapter" delayLongPress={350} onLongPress={() => setContextOpen(true)} onPress={() => chapters.length ? go(1) : onOpen?.(item)} style={s.cover}><SeenMedia media={item.coverMedia || item.introMedia} cover active={active && page === 0} /></Pressable><Pressable accessibilityRole="button" accessibilityLabel={`Read ${title}`} delayLongPress={350} onLongPress={() => setContextOpen(true)} onPress={() => chapters.length ? go(1) : onOpen?.(item)} style={s.copy}>{item.category ? <Text numberOfLines={1} style={s.category}>{item.category.toUpperCase()}</Text> : null}<Text style={s.title}>{title}</Text><Text style={s.meta}>{chapters.length} {chapters.length === 1 ? 'chapter' : 'chapters'} · ~{seenReadMinutes(item)} min</Text>{item.summary || item.description ? <Text numberOfLines={4} style={s.summary}>{item.summary || item.description}</Text> : null}</Pressable></View>
         {chapters.length ? <View style={s.chapters}>{chapters.slice(0, 5).map((chapter, index) => <Pressable accessibilityRole="button" accessibilityLabel={`Read chapter ${index + 1}: ${chapter.title || 'Untitled'}`} key={chapter.stableChapterId || chapter.id || index} onPress={() => go(index + 1)} style={s.chapterRow}><Text style={s.chapterNumber}>{String(index + 1).padStart(2, '0')}</Text><Text numberOfLines={1} style={s.chapterTitle}>{chapter.title || `Chapter ${index + 1}`}</Text><Ionicons name={chapter.locked ? 'lock-closed-outline' : 'chevron-forward'} size={12} color={colors.faint} /></Pressable>)}{chapters.length > 5 ? <Pressable onPress={() => go(6)} style={s.chapterRow}><Text style={s.chapterNumber}>+{chapters.length - 5}</Text><Text style={s.more}>More inside</Text><Ionicons name="chevron-forward" size={12} color={colors.faint} /></Pressable> : null}</View> : <Text style={s.empty}>No chapters yet.</Text>}
       </View>
       {chapters.map((chapter, index) => <View key={chapter.stableChapterId || chapter.id || index} style={[s.page, { width }]} onLayout={(event) => measure(index + 1, event.nativeEvent.layout.height)}>
         <View style={s.chapterKicker}><Text style={s.chapterNumber}>{String(index + 1).padStart(2, '0')}</Text><Text style={s.more}>Chapter {index + 1} of {chapters.length}</Text></View><Text style={s.readerTitle}>{chapter.title || `Chapter ${index + 1}`}</Text><View style={s.accent} />
-        {chapter.locked ? <View style={s.locked}><Ionicons name="lock-closed-outline" size={26} color={colors.blue} /><Text style={s.lockedTitle}>This chapter is locked</Text><Text style={s.paragraph}>Open this Seen to see its access options.</Text><Pressable onPress={() => openLink(`${WEB_BASE_URL}/seen/${id}`)} style={s.next}><Text style={s.linkText}>View access options</Text><Ionicons name="chevron-forward" size={15} color={colors.blue} /></Pressable></View> : (chapter.blocks?.length ? [...chapter.blocks].sort((a, b) => Number(a.order || 0) - Number(b.order || 0)).map((block, i) => <ChapterBlock key={block.id || i} id={id} chapterId={String(chapter.stableChapterId || chapter.id || '')} accessToken={accessToken} block={block} active={active && page === index + 1} />) : <Text style={s.paragraph}>This chapter has no content yet.</Text>)}
+        {chapter.locked ? <View style={s.locked}><Ionicons name="lock-closed-outline" size={26} color={colors.blue} /><Text style={s.lockedTitle}>This chapter is locked</Text><Text style={s.paragraph}>Open this Seen to see its access options.</Text><Pressable onPress={() => openLink(`${WEB_BASE_URL}/seen/${id}`)} style={s.next}><Text style={s.linkText}>View access options</Text><Ionicons name="chevron-forward" size={15} color={colors.blue} /></Pressable></View> : (chapter.blocks?.length ? [...chapter.blocks].sort((a, b) => Number(a.order || 0) - Number(b.order || 0)).map((block, i) => <ChapterBlock key={block.id || i} id={id} chapterId={String(chapter.stableChapterId || chapter.id || '')} accessToken={accessToken} block={block} active={screenActive && active && page === index + 1} />) : <Text style={s.paragraph}>This chapter has no content yet.</Text>)}
         <Pressable accessibilityRole="button" onPress={() => go(index + 1 < chapters.length ? index + 2 : 0)} style={s.next}><Text style={s.nextLabel}>{index + 1 < chapters.length ? 'NEXT' : 'DONE'}</Text><Text numberOfLines={1} style={s.nextTitle}>{index + 1 < chapters.length ? `${String(index + 2).padStart(2, '0')} · ${chapters[index + 1].title || 'Next chapter'}` : 'Back to overview'}</Text><Ionicons name="chevron-forward" size={14} color={colors.faint} /></Pressable>
       </View>)}
     </ScrollView>
@@ -168,11 +173,44 @@ function SeenCardBody({ accessToken = '', item, viewerId, active = true, onEngag
       <View style={s.spacer} /><Pressable accessibilityLabel={engagement.viewerSaved ? 'Unsave Seen' : 'Save Seen'} hitSlop={9} disabled={Boolean(pending)} onPress={() => run('save', () => api.toggleSeenSave(id, accessToken))}>{pending === 'save' ? <ActivityIndicator size="small" color={colors.blue} /> : <Ionicons name={engagement.viewerSaved ? 'bookmark' : 'bookmark-outline'} color={engagement.viewerSaved ? colors.blue : colors.muted} size={20} />}</Pressable><Pressable accessibilityLabel="Send Seen" hitSlop={9} onPress={() => setShareOpen(true)} style={s.action}><Ionicons name="paper-plane-outline" color={colors.muted} size={20} />{engagement.privateShareCount ? <Text style={s.stat}>{compact(engagement.privateShareCount)}</Text> : null}</Pressable>
     </View>
     <EngagementSheet accessToken={accessToken} engagement={engagement} id={id} mode={sheet} onClose={() => setSheet(null)} onUpdate={update} /><ShareSheet accessToken={accessToken} item={item} onClose={() => setShareOpen(false)} visible={shareOpen} />
+    <SeenLongPressMenu accessToken={accessToken} engagement={engagement} item={item} own={own} visible={contextOpen} onClose={() => setContextOpen(false)} onDismiss={() => { if (reportAfterContextDismiss.current) { reportAfterContextDismiss.current = false; setReportOpen(true); } }} onEngagement={update} onHide={(creatorId) => { setContextOpen(false); DeviceEventEmitter.emit('seen:removed', { id, creatorId }); onHidden?.(id); }} onMenu={() => { setContextOpen(false); setMenuOpen(true); }} onMoreReactions={() => { setContextOpen(false); setSheet('reactions'); }} onReport={() => { reportAfterContextDismiss.current = true; setContextOpen(false); setTimeout(() => { if (reportAfterContextDismiss.current) { reportAfterContextDismiss.current = false; setReportOpen(true); } }, 240); }} onShare={() => { setContextOpen(false); setShareOpen(true); }} />
     <SeenOptionsSheet visible={menuOpen} item={item} own={own} accessToken={accessToken} engagement={engagement} onClose={() => setMenuOpen(false)} onShare={() => setShareOpen(true)} onEngagement={update} onChange={(next) => onPublicationChange?.(next)} onRemoved={(creatorId) => { setMenuOpen(false); DeviceEventEmitter.emit('seen:removed', { id, creatorId }); onHidden?.(id); }} />
+    <UniversalReportSheet visible={reportOpen} title="Report seen" onClose={() => setReportOpen(false)} onSubmit={(reason) => api.reportSeen(id, reason, accessToken)} />
   </View>;
 }
 
+function SeenLongPressMenu({ accessToken, engagement, item, own, visible, onClose, onDismiss, onEngagement, onHide, onMenu, onMoreReactions, onReport, onShare }: { accessToken: string; engagement: Engagement; item: Seen; own: boolean; visible: boolean; onClose: () => void; onDismiss: () => void; onEngagement: (value: Engagement) => void; onHide: (creatorId?: string) => void; onMenu: () => void; onMoreReactions: () => void; onReport: () => void; onShare: () => void }) {
+  const [pending, setPending] = useState('');
+  const id = seenId(item), creator = userName(item.creator).split(' ')[0] || 'creator';
+  const act = async (key: string) => {
+    if (pending) return;
+    if (key === 'report') return onReport();
+    if (['edit', 'pin', 'earlier', 'later', 'insights', 'archive', 'delete'].includes(key)) return onMenu();
+    if (key === 'share') return onShare();
+    setPending(key);
+    try {
+      if (key === 'save') onEngagement((await api.toggleSeenSave(id, accessToken)).engagement);
+      if (key === 'repost') onEngagement((await api.toggleSeenShare(id, Boolean(engagement.viewerShared), accessToken)).engagement);
+      if (key === 'hide') { await api.hideSeen(id, accessToken); onHide(); return; }
+      if (key === 'mute') { const result = await api.muteSeenCreator(id, accessToken); onHide(result.creatorId); return; }
+      if (key.startsWith('reaction:')) onEngagement((await api.reactToSeen(id, key.slice(9), accessToken)).engagement);
+      onClose();
+    } catch (reason) { Alert.alert('Could not update Seen', reason instanceof Error ? reason.message : 'Please try again.'); }
+    finally { setPending(''); }
+  };
+  const ownerRows = [['edit', 'Edit', 'create-outline'], ['pin', item.isPinned ? 'Unpin' : 'Pin to top', 'pin'], ['earlier', 'Move earlier', 'chevron-back'], ['later', 'Move later', 'chevron-forward'], ['insights', 'Insights', 'stats-chart-outline'], ['archive', 'Archive', 'archive-outline'], ['delete', 'Delete', 'trash-outline']];
+  const otherRows = [['save', engagement.viewerSaved ? 'Remove from saved' : 'Save', 'bookmark-outline'], ['repost', engagement.viewerShared ? 'Remove repost' : 'Repost', 'repeat-outline'], ['share', 'Share', 'share-outline'], ['hide', 'Not interested', 'ban-outline'], ['mute', `Mute ${creator}`, 'notifications-off-outline'], ['report', 'Report', 'flag-outline']];
+  const rows = own ? ownerRows : otherRows;
+  return <Modal animationType="fade" onDismiss={onDismiss} onRequestClose={onClose} transparent visible={visible}><Pressable onPress={onClose} style={s.contextBackdrop}><View style={s.contextBody}>
+    {!own ? <View style={s.contextReactions}>{quickSeenReactions.map((reaction) => <Pressable disabled={Boolean(pending)} key={reaction.key} onPress={() => act(`reaction:${reaction.key}`)}><Text style={s.contextEmoji}>{reaction.icon}</Text></Pressable>)}<Pressable disabled={Boolean(pending)} onPress={onMoreReactions} style={s.contextReactionMore}><Ionicons color={colors.muted} name="add" size={22} /></Pressable></View> : null}
+    <View style={s.contextPreview}>{item.coverMedia?.secureUrl || item.coverMedia?.url ? <Image source={{ uri: resolveMediaUrl(item.coverMedia.secureUrl || item.coverMedia.url || '') }} style={s.contextCover} /> : <View style={s.contextCover} />}<View style={s.contextCopy}><Text numberOfLines={2} style={s.contextTitle}>{item.title || 'Untitled Seen'}</Text><Text style={s.contextMeta}>{own ? '' : `${userName(item.creator)} · `}{orderedChapters(item).length} chapters</Text></View></View>
+    <View style={s.contextRows}>{rows.map(([key, label, icon], index) => <Pressable disabled={Boolean(pending)} key={key} onPress={() => act(key)} style={[s.contextRow, index === rows.length - 1 && s.contextLast]}><Text style={[s.contextLabel, ['delete','report'].includes(key) && s.contextDanger]}>{label}</Text>{pending === key ? <ActivityIndicator color={colors.blue} size="small" /> : <Ionicons color={['delete','report'].includes(key) ? '#F17878' : colors.muted} name={icon as keyof typeof Ionicons.glyphMap} size={17} />}</Pressable>)}</View>
+  </View></Pressable></Modal>;
+}
+
 const s = StyleSheet.create({
+  contextReactionMore: { width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(255,255,255,.08)', alignItems: 'center', justifyContent: 'center' },
+  contextBackdrop: { flex: 1, backgroundColor: 'rgba(3,6,10,.88)', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 37 }, contextBody: { width: '100%', maxWidth: 340, gap: 14 }, contextReactions: { alignSelf: 'center', minHeight: 52, paddingHorizontal: 17, borderRadius: 27, backgroundColor: '#202735', flexDirection: 'row', alignItems: 'center', gap: 16 }, contextEmoji: { fontSize: 21 }, contextPreview: { minHeight: 118, padding: 12, borderRadius: 18, backgroundColor: '#202735', flexDirection: 'row', alignItems: 'center', gap: 14 }, contextCover: { width: 76, height: 94, borderRadius: 12, backgroundColor: '#17304F' }, contextCopy: { flex: 1 }, contextTitle: { color: '#fff', fontSize: 15, lineHeight: 20, fontWeight: '800' }, contextMeta: { color: colors.faint, fontSize: 11, marginTop: 6 }, contextRows: { overflow: 'hidden', borderRadius: 17, backgroundColor: '#202735' }, contextRow: { minHeight: 46, paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,.09)', flexDirection: 'row', alignItems: 'center', gap: 12 }, contextLast: { borderBottomWidth: 0 }, contextLabel: { flex: 1, color: '#F3F5F8', fontSize: 13, fontWeight: '700' }, contextDanger: { color: '#FF7C84' },
   repostFeedback: { alignSelf: 'flex-start', marginHorizontal: 20, marginTop: 12, color: colors.blue, backgroundColor: 'rgba(156,203,255,.1)', borderRadius: 99, paddingVertical: 7, paddingHorizontal: 12, fontSize: 11, fontWeight: '600' },
   carousel: { position: 'relative' },
   pageArrow: { position: 'absolute', top: 96, width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(10,13,18,.7)', borderWidth: 1, borderColor: 'rgba(255,255,255,.16)', alignItems: 'center', justifyContent: 'center', zIndex: 3 },

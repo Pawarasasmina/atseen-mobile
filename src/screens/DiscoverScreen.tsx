@@ -1,3 +1,5 @@
+import { useScreenActive } from '../components/RetainedTabs';
+import { WorldViewerScreen } from './WorldViewerScreen';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Image, Linking, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -41,6 +43,8 @@ function PortraitCard({ person, onOpen, onActions }: { person: DiscoverPerson; o
 const emptyData: DiscoverData = { recommendations: [], following: [] };
 const noop = () => {};
 export function DiscoverScreen({ session, onNavigate }: { session: Session; onNavigate: (key: MainTab) => void }) {
+  const screenActive = useScreenActive();
+  const [viewWorldId, setViewWorldId] = useState('');
   const [data, setData] = useState<DiscoverData>(emptyData), [filter, setFilter] = useState('for_you'), [topic, setTopic] = useState('');
   const [loading, setLoading] = useState(true), [refreshing, setRefreshing] = useState(false), [more, setMore] = useState(false), [error, setError] = useState('');
   const [search, setSearch] = useState(false), [actions, setActions] = useState<DiscoverPerson | null>(null), [preview, setPreview] = useState(false), [busy, setBusy] = useState(false);
@@ -60,7 +64,7 @@ export function DiscoverScreen({ session, onNavigate }: { session: Session; onNa
   }, [filter, topic, session.accessToken]);
   useEffect(() => { setData(old => ({ ...old, recommendations: [], pagination: undefined })); list.current?.scrollToOffset({ offset: 0, animated: false }); void load(); return () => { version.current++; }; }, [load]);
   const loadMore = async () => {
-    if (loading || refreshing || moreLock.current || !data.pagination?.hasMore || !data.pagination.nextCursor) return;
+    if (!screenActive || loading || refreshing || moreLock.current || !data.pagination?.hasMore || !data.pagination.nextCursor) return;
     const current = version.current; moreLock.current = true; setMore(true); setError('');
     try {
       const next = await api.discover(filter, session.accessToken, { topic, cursor: data.pagination.nextCursor, sessionId: data.pagination.sessionId, refreshToken: refreshToken.current });
@@ -74,7 +78,7 @@ export function DiscoverScreen({ session, onNavigate }: { session: Session; onNa
   const followedIds = new Set(following.map(discoverId));
   const suggestions = uniqueDiscoverPeople([...(data.following || []).filter(person => person.following === false || person.isFollowing === false), ...recommendations]).filter(person => !followedIds.has(discoverId(person)) && !discoverFollowing(person)).slice(0, 10);
   const strip = [...following, ...suggestions];
-  const openWeb = async (path: string) => { try { await Linking.openURL(`${WEB_BASE_URL}${path}`); } catch { Alert.alert('Could not open page', 'Please try again.'); } };
+  const openWeb = async (path: string) => { const worldMatch = path.match(/(?:^|\/)world\/([^/?#]+)/); if (worldMatch) { setViewWorldId(decodeURIComponent(worldMatch[1])); return; } try { await Linking.openURL(`${WEB_BASE_URL}${path}`); } catch { Alert.alert('Could not open page', 'Please try again.'); } };
   const openProfile = (person: DiscoverPerson) => { setStoryPeople(null); setProfilePerson(person); };
   const openChat = (person: DiscoverPerson) => setConversation({ id: discoverId(person), participant: { ...person, id: discoverId(person), name: discoverName(person), username: discoverUsername(person) }, status: 'ACTIVE' });
   const openStories = (people: DiscoverPerson[], index: number) => { setStoryIndex(index); setStoryPeople(people); };
@@ -90,12 +94,13 @@ export function DiscoverScreen({ session, onNavigate }: { session: Session; onNa
     finally { setBusy(false); }
   };
   const local = data.localTonight, groups = local?.storyGroups || [];
+  if (viewWorldId) return <WorldViewerScreen id={viewWorldId} session={session} onClose={() => setViewWorldId('')} />;
   if (profilePerson) return <PublicProfileScreen person={profilePerson} session={session} onClose={() => setProfilePerson(null)} onRelationshipChange={() => void load(true)} />;
   const chips = [{ id: 'for_you', label: 'For you' }, { id: 'nearby', label: 'Nearby' }, ...(data.topicChips || []).map(item => ({ ...item, id: `topic:${item.id}` }))];
   const header = <><View style={s.header}><Text style={s.title}>Discover</Text><View style={s.headerActions}><Pressable accessibilityLabel="Search" accessibilityRole="button" onPress={() => setSearch(true)} style={s.headerButton}><Feather name="search" size={20} color={colors.text} /></Pressable><Pressable accessibilityLabel="Find people" accessibilityRole="button" onPress={() => setSearch(true)} style={s.headerButton}><Feather name="user-plus" size={18} color={colors.text} /></Pressable></View></View>
     {strip.length ? <View><Text style={s.sectionLabel}>Following</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.followingRow}>{strip.map(person => {
       const isFollowed = followedIds.has(discoverId(person)), status = person.activeStatus || person.preview?.activeStatus, hasStories = Boolean(person.stories?.length || person.storyAvailable);
-      return <Pressable key={discoverId(person)} accessibilityRole="button" accessibilityLabel={`${discoverName(person)}${hasStories ? ', view stories' : ', open profile'}`} onPress={() => isFollowed && hasStories ? openStories(following, following.indexOf(person)) : openProfile(person)} style={s.followingItem}>
+  return <Pressable key={discoverId(person)} accessibilityRole="button" accessibilityLabel={`${discoverName(person)}${hasStories ? ', view stories' : ', open profile'}`} onPress={() => isFollowed && hasStories ? openStories(following, following.indexOf(person)) : openProfile(person)} style={s.followingItem}>
         <View style={[s.storyRing, hasStories && s.unseenRing, hasStories && person.hasUnseenStory === false && s.seenRing]}><Avatar size={48} user={{ ...person, avatar: person.avatar || person.creator?.avatar }} />{discoverLive(person) ? <View style={s.presenceDot} /> : null}</View>
         <Text numberOfLines={1} style={s.followingName}>{discoverUsername(person) || discoverName(person).split(' ')[0]}</Text>
         {!isFollowed ? <Text style={s.followLabel}>Follow</Text> : status?.label ? <Text numberOfLines={1} style={[s.status, { color: status.color || (discoverLive(person) ? '#6ECF97' : colors.muted) }]}>{status.label}</Text> : null}
