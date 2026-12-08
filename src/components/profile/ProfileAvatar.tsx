@@ -9,8 +9,8 @@ import { PROFILE_AVATAR_MOTION, PROFILE_AVATAR_SIZE, PROFILE_ORBIT_SIZE } from '
 import { storyRecipientBadge } from '../../utils/storyShare';
 import { Avatar } from '../Avatar';
 
-export function ProfileAvatar({ profile, hasStories, worldId, worldTitle, onOpenWorld, onOpenStories, onAddStory, owner = true, onOpenPhoto }: {
-  profile: UnifiedProfile['profile']; hasStories: boolean; worldId?: string; worldTitle?: string;
+export function ProfileAvatar({ profile, hasStories, worldId, worldTitle, onOpenWorld, onOpenStories, onAddStory, owner = true, onOpenPhoto, orbitTrigger = 0 }: {
+  orbitTrigger?: number; profile: UnifiedProfile['profile']; hasStories: boolean; worldId?: string; worldTitle?: string;
   onOpenWorld: () => void; onOpenStories: () => void; onAddStory: () => void; owner?: boolean; onOpenPhoto?: () => void;
 }) {
   const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
@@ -42,6 +42,13 @@ export function ProfileAvatar({ profile, hasStories, worldId, worldTitle, onOpen
     ]));
     animation.start(); return () => animation.stop();
   }, [hasStories, reduceMotion, foreground, pulse]);
+  useEffect(() => {
+    if (!orbitTrigger || !worldId || reduceMotion !== false || !foreground) return;
+    orbit.stopAnimation(); orbit.setValue(0);
+    const animation = Animated.timing(orbit, { toValue: 1, duration: PROFILE_AVATAR_MOTION.orbitDuration, easing: Easing.inOut(Easing.cubic), useNativeDriver: true });
+    animation.start();
+    return () => { animation.stop(); orbit.setValue(1); };
+  }, [orbitTrigger, worldId, reduceMotion, foreground, orbit]);
   const pressTo = (toValue: number) => Animated.timing(press, { toValue, duration: reduceMotion ? 0 : PROFILE_AVATAR_MOTION.pressDuration, useNativeDriver: true }).start();
   return <View style={s.shell}>
     {worldId ? <View pointerEvents="none" style={s.orbitTrack}><Svg width={PROFILE_ORBIT_SIZE} height={PROFILE_ORBIT_SIZE}><Circle cx={PROFILE_ORBIT_SIZE / 2} cy={PROFILE_ORBIT_SIZE / 2} r={(PROFILE_ORBIT_SIZE - 1) / 2} stroke="rgba(156,203,255,.3)" strokeWidth={1} strokeDasharray="3 3" fill="none" /></Svg></View> : null}
@@ -57,3 +64,4 @@ export function ProfileAvatar({ profile, hasStories, worldId, worldTitle, onOpen
 const s = StyleSheet.create({
   shell: { width: PROFILE_AVATAR_SIZE, height: PROFILE_AVATAR_SIZE, flexShrink: 0, position: 'relative', zIndex: 4 }, orbitTrack: { position: 'absolute', top: -9, left: -9, width: PROFILE_ORBIT_SIZE, height: PROFILE_ORBIT_SIZE }, rotor: { position: 'absolute', top: -9, left: -9, width: PROFILE_ORBIT_SIZE, height: PROFILE_ORBIT_SIZE, zIndex: 24 }, planetTarget: { position: 'absolute', left: PROFILE_ORBIT_SIZE / 2 - 22, top: -22, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }, planetGlow: { width: 12, height: 12, borderRadius: 6, shadowColor: '#9CCBFF', shadowOpacity: .65, shadowRadius: 7, shadowOffset: { width: 0, height: 0 } }, gradientRing: { width: PROFILE_AVATAR_SIZE, height: PROFILE_AVATAR_SIZE, borderRadius: PROFILE_AVATAR_SIZE / 2, padding: 2.5, alignItems: 'center', justifyContent: 'center' }, ringInset: { width: 76, height: 76, borderRadius: 38, padding: 3, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }, idleRing: { width: PROFILE_AVATAR_SIZE, height: PROFILE_AVATAR_SIZE, borderRadius: PROFILE_AVATAR_SIZE / 2, borderWidth: 2.5, borderColor: 'rgba(255,255,255,.18)', padding: 3, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }, halo: { ...StyleSheet.absoluteFill, borderRadius: PROFILE_AVATAR_SIZE / 2, backgroundColor: '#9CCBFF', shadowColor: '#9CCBFF', shadowOpacity: .7, shadowRadius: 12, shadowOffset: { width: 0, height: 0 } }, nowDot: { position: 'absolute', right: 1, top: 6, width: 9, height: 9, borderRadius: 5, borderWidth: 2, borderColor: colors.bg, backgroundColor: '#62DF9B', shadowColor: '#62DF9B', shadowOpacity: .7, shadowRadius: 4, zIndex: 26 }, addStory: { position: 'absolute', right: -1, bottom: -1, width: 21, height: 21, borderRadius: 11, borderWidth: 2.5, borderColor: colors.bg, backgroundColor: '#9CCBFF', alignItems: 'center', justifyContent: 'center', zIndex: 27 },
 });
+

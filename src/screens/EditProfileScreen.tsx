@@ -35,7 +35,7 @@ export function EditProfileScreen({ profile, onClose, onSaved, openWeb }: Props)
       const p = details.profile, names = p.displayName.trim().split(/\s+/);
       setOriginal(details); setFirst(names.shift() || ''); setLast(names.join(' ')); setUsername(p.username);
       setBio(p.bio || ''); setLocation([p.city, p.country].filter(Boolean).join(', ')); setLanguage(p.preferredLanguage || 'en');
-      setWebsite(p.socialLinks?.[0]?.url || ''); setEmail(details.account.email); setPhone(p.phoneNumber || ''); setWhatsapp(p.whatsapp || '');
+      setWebsite(p.socialLinks?.[0]?.url || ''); setEmail(details.account.email || ''); setPhone(p.phoneNumber || ''); setWhatsapp(p.whatsapp || '');
       setAvatar(p.profilePhoto); setPrivacy(settings.privacySettings); setNotifications(notices.notificationPreferences); setGifts(giftSettings.gifts);
     } catch (e) { if (alive.current) setError(e instanceof Error ? e.message : 'Could not load profile.'); }
     finally { if (alive.current) setLoading(false); }
@@ -56,7 +56,7 @@ export function EditProfileScreen({ profile, onClose, onSaved, openWeb }: Props)
       const displayName = [first.trim(), last.trim()].filter(Boolean).join(' '), handle = username.trim().replace(/^@+/, '').toLowerCase();
       if (!first.trim() || displayName.length > 50) throw new Error('Enter a first name. Your full name must be 50 characters or fewer.');
       if (!/^[a-z0-9_.]{1,30}$/.test(handle)) throw new Error('Use up to 30 letters, numbers, underscores or periods for your username.');
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) throw new Error('Enter a valid email address.');
+      if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) throw new Error('Enter a valid email address.');
       let url = website.trim();
       if (url && !/^https?:\/\//i.test(url)) url = `https://${url}`;
       if (url && !['http:', 'https:'].includes(new URL(url).protocol)) throw new Error('Enter a valid website address.');
@@ -64,7 +64,7 @@ export function EditProfileScreen({ profile, onClose, onSaved, openWeb }: Props)
       const parts = location.split(',').map((v) => v.trim());
       const links = [...(original.profile.socialLinks || [])];
       if (url) links.splice(0, 1, { platform: links[0]?.platform || 'Website', url }); else links.splice(0, 1);
-      await api.updateProfile({ displayName, username: handle, bio, email: email.trim(), phoneNumber: phone.trim(), whatsapp: whatsapp.trim(), preferredLanguage: language,
+      await api.updateProfile({ displayName, username: handle, bio, ...(email.trim() ? { email: email.trim() } : {}), phoneNumber: phone.trim(), whatsapp: whatsapp.trim(), preferredLanguage: language,
         ...(location !== oldLocation ? { city: parts[0] || '', country: parts.slice(1).join(', ') } : {}), ...(profile.isCreator ? { socialLinks: links } : {}) });
       await api.updatePrivacy(privacy);
       await api.updateNotificationSettings(notifications);

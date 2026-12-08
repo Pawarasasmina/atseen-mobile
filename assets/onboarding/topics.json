@@ -1,0 +1,242 @@
+[
+  {
+    "id": "Travel",
+    "labelKey": "data.travel",
+    "stories": [
+      {
+        "media": "city",
+        "titleKey": "onboarding.parisBefore8am",
+        "creator": "Lina Moreau",
+        "handle": "@lina"
+      },
+      {
+        "media": "beach",
+        "titleKey": "system.InterestStoryPicker.08dd7d3e67",
+        "creator": "Andre Silva",
+        "handle": "@andre"
+      },
+      {
+        "media": "surf",
+        "titleKey": "onboarding.firstWaveAt640",
+        "creator": "James Carter",
+        "handle": "@james"
+      }
+    ]
+  },
+  {
+    "id": "Fitness",
+    "labelKey": "fan.fitness",
+    "stories": [
+      {
+        "media": "gym",
+        "titleKey": "onboarding.legDayNoShortcuts",
+        "creator": "Ethan Brooks",
+        "handle": "@ethan"
+      },
+      {
+        "media": "surf",
+        "titleKey": "onboarding.cardioWithAView",
+        "creator": "Dario Conte",
+        "handle": "@dario"
+      },
+      {
+        "media": "beach",
+        "titleKey": "onboarding.breatheThroughIt",
+        "creator": "Nora Wells",
+        "handle": "@nora"
+      }
+    ]
+  },
+  {
+    "id": "Lifestyle",
+    "labelKey": "profile.lifestyle",
+    "stories": [
+      {
+        "media": "coffee",
+        "titleKey": "onboarding.slowSunday",
+        "creator": "Zoe Miller",
+        "handle": "@zoe"
+      },
+      {
+        "media": "city",
+        "titleKey": "onboarding.aDayWithoutPlans",
+        "creator": "Lina Moreau",
+        "handle": "@lina"
+      },
+      {
+        "media": "beach",
+        "titleKey": "onboarding.leaveThePhoneBehind",
+        "creator": "Elsa Berg",
+        "handle": "@elsa"
+      }
+    ]
+  },
+  {
+    "id": "Business",
+    "labelKey": "profile.business",
+    "stories": [
+      {
+        "media": "city",
+        "titleKey": "onboarding.movingToDubai",
+        "creator": "Ana Patel",
+        "handle": "@ana"
+      },
+      {
+        "media": "coffee",
+        "titleKey": "onboarding.theFirstClientMeeting",
+        "creator": "Noah King",
+        "handle": "@noah"
+      },
+      {
+        "media": "gym",
+        "titleKey": "onboarding.consistencyCompounds",
+        "creator": "Ethan Brooks",
+        "handle": "@ethan"
+      }
+    ]
+  },
+  {
+    "id": "Technology",
+    "labelKey": "onboarding.tech",
+    "stories": [
+      {
+        "media": "city",
+        "titleKey": "onboarding.technologyInMotion",
+        "creator": "Noah King",
+        "handle": "@noah"
+      },
+      {
+        "media": "coffee",
+        "titleKey": "onboarding.buildingTheNextIdea",
+        "creator": "Zoe Miller",
+        "handle": "@zoe"
+      },
+      {
+        "media": "gym",
+        "titleKey": "onboarding.systemsThatStayReliable",
+        "creator": "Ethan Brooks",
+        "handle": "@ethan"
+      }
+    ]
+  },
+  {
+    "id": "Psychology",
+    "labelKey": "onboarding.psychology",
+    "stories": [
+      {
+        "media": "beach",
+        "titleKey": "onboarding.quietIsProductive",
+        "creator": "Elsa Berg",
+        "handle": "@elsa"
+      },
+      {
+        "media": "coffee",
+        "titleKey": "onboarding.makeSpaceToThink",
+        "creator": "Zoe Miller",
+        "handle": "@zoe"
+      },
+      {
+        "media": "city",
+        "titleKey": "onboarding.confidenceInMotion",
+        "creator": "Maya Chen",
+        "handle": "@maya"
+      }
+    ]
+  },
+  {
+    "id": "Fashion",
+    "labelKey": "onboarding.fashion",
+    "stories": [
+      {
+        "media": "fashion",
+        "titleKey": "onboarding.tokyoThrifted",
+        "creator": "Mia Tanaka",
+        "handle": "@mia"
+      },
+      {
+        "media": "city",
+        "titleKey": "onboarding.streetStyleAfterDark",
+        "creator": "Noah King",
+        "handle": "@noah"
+      },
+      {
+        "media": "coffee",
+        "titleKey": "onboarding.aSlowerMorning",
+        "creator": "Zoe Miller",
+        "handle": "@zoe"
+      }
+    ]
+  },
+  {
+    "id": "Beauty",
+    "labelKey": "fan.beauty",
+    "stories": [
+      {
+        "media": "fashion",
+        "titleKey": "onboarding.fiveMinuteGlow",
+        "creator": "Mia Tanaka",
+        "handle": "@mia"
+      },
+      {
+        "media": "coffee",
+        "titleKey": "onboarding.theMorningRitual",
+        "creator": "Zoe Miller",
+        "handle": "@zoe"
+      },
+      {
+        "media": "beach",
+        "titleKey": "onboarding.saltSunRepeat",
+        "creator": "Elsa Berg",
+        "handle": "@elsa"
+      }
+    ]
+  },
+  {
+    "id": "Wellness",
+    "labelKey": "data.wellness",
+    "stories": [
+      {
+        "media": "beach",
+        "titleKey": "onboarding.breatheWithTheTide",
+        "creator": "Elsa Berg",
+        "handle": "@elsa"
+      },
+      {
+        "media": "surf",
+        "titleKey": "onboarding.coldWaterClarity",
+        "creator": "James Carter",
+        "handle": "@james"
+      },
+      {
+        "media": "coffee",
+        "titleKey": "onboarding.aQuieterStart",
+        "creator": "Zoe Miller",
+        "handle": "@zoe"
+      }
+    ]
+  },
+  {
+    "id": "Food",
+    "labelKey": "fanWeb.food",
+    "stories": [
+      {
+        "media": "food",
+        "titleKey": "onboarding.cacioEPepeProperly",
+        "creator": "Luca Romano",
+        "handle": "@luca"
+      },
+      {
+        "media": "coffee",
+        "titleKey": "onboarding.theCupWorthFinding",
+        "creator": "Zoe Miller",
+        "handle": "@zoe"
+      },
+      {
+        "media": "city",
+        "titleKey": "onboarding.dinnerAfterMidnight",
+        "creator": "Maya Chen",
+        "handle": "@maya"
+      }
+    ]
+  }
+]

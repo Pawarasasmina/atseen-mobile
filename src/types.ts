@@ -1,4 +1,6 @@
 export type User = {
+  signalOccurredAt?: string | null;
+  mutual?: boolean;
   memberBadgeContextCreatorId?: string | null;
   memberBadges?: { worldId: string; creatorId: string; creatorName: string; creatorUsername?: string; memberNumber: number; label: string }[];
   id?: string;

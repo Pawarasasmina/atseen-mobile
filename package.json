@@ -48,6 +48,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
+    "test:onboarding": "node --test tests/onboardingApi.test.mjs tests/welcomeCarousel.test.mjs tests/resumeOnboarding.test.mjs tests/onboardingStorage.test.mjs tests/registration.test.mjs",
     "test:tabs": "node scripts/test-retained-tabs.cjs",
     "test:world-circles": "node scripts/test-world-circles.cjs",
     "test:profile-content": "node scripts/test-profile-content.cjs"

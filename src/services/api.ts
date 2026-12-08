@@ -141,7 +141,7 @@ function formFrom(values: Record<string, string>) {
 async function syncSessionUser() {
   const me = await request<{ user: Session['user'] }>('/auth/me').catch(() => null);
   const token = accessTokenProvider?.();
-  if (me) await sessionUpdater?.({ accessToken: token || '', user: me.user });
+  if (me) await sessionUpdater?.({ accessToken: token || '', refreshToken: refreshTokenProvider?.() || '', user: me.user });
 }
 
 export type ExperienceDraftPayload = {
@@ -183,6 +183,16 @@ function uploadForm(file: PickedUpload, fields: Record<string, string | number |
 }
 
 export const api = {
+  checkUsername: (username: string, signal?: AbortSignal) => request<{ username: string; available: boolean }>(`/profile/username-availability?username=${encodeURIComponent(username)}`, { signal }, '', false),
+  updateAccountType: async (profileType: string, category: string, contactButtons: string[]) => {
+    const result = await request<{ user: User }>('/auth/profile-type', { method: 'PUT', body: JSON.stringify({ profileType, category, contactButtons, confirmed: true }) });
+    await syncSessionUser();
+    return result;
+  },
+  register: (payload: { firstName: string; lastName: string; username: string; identifier: string; password: string; dateOfBirth: string; preferredLanguage: string }) => request<Session>('/auth/register', { method: 'POST', body: JSON.stringify(payload) }, '', false),
+  getOnboarding: (accessToken?: string) => request<import('./onboardingTypes').OnboardingState>('/onboarding', {}, accessToken || ''),
+  saveOnboarding: (step: import('./onboardingTypes').OnboardingAction, payload = {}, accessToken = '') => request<import('./onboardingTypes').OnboardingState>(`/onboarding/${step}`, { method: step === 'complete' ? 'POST' : 'PUT', body: JSON.stringify(payload) }, accessToken),
+  getOnboardingSuggestions: () => request<{ suggestions: import('./onboardingTypes').SuggestedPerson[] }>('/onboarding/suggestions'),
   searchDefaults: () => request<import('./searchTypes').SearchDefaults>('/search/defaults'),
   searchWallNotes: (q: string, cursor = '') => request<import('./searchTypes').SearchResults>(`/search?${new URLSearchParams({ q, cursor, type: 'wall_notes', limit: '30', sort: 'newest' })}`),
   search: (q: string, type: import('./searchTypes').SearchType = 'all', cursor = '') => request<import('./searchTypes').SearchResults>(`/search?q=${encodeURIComponent(q)}&type=${type}&limit=18&sort=relevant${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`),
@@ -287,8 +297,9 @@ export const api = {
   getCallHistory: () => request<{ calls?: PaidCall[] }>('/calls/history'),
   schedulePaidCall: (callId: string, scheduledFor: string) => request<{ call: PaidCall }>(`/calls/requests/${encodeURIComponent(callId)}/schedule`, { method: 'PATCH', body: JSON.stringify({ scheduledFor }) }),
   requestCallReschedule: (callId: string) => request<{ call: PaidCall }>(`/calls/requests/${encodeURIComponent(callId)}/reschedule`, { method: 'POST' }),
-  login: async (email: string, password: string): Promise<Session> => {
-    const result = await request<{ user: Session['user']; accessToken?: string; refreshToken?: string }>('/auth/login', { method: 'POST', body: JSON.stringify({ email: email.trim().toLowerCase(), password }) }, '', false);
+  forgotPassword: (email: string) => request<unknown>('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email: email.trim() }) }, '', false),
+  login: async (email: string, password: string, twoFactorCode = ''): Promise<Session> => {
+    const result = await request<{ user: Session['user']; accessToken?: string; refreshToken?: string }>('/auth/login', { method: 'POST', body: JSON.stringify({ identifier: email.trim(), password, ...(twoFactorCode ? { twoFactorCode } : {}) }) }, '', false);
     return { user: result.user, accessToken: result.accessToken || '', ...(result.refreshToken ? { refreshToken: result.refreshToken } : {}) };
   },
   me: (accessToken?: string) => request<{ user: Session['user'] }>('/auth/me', {}, accessToken || ''),
