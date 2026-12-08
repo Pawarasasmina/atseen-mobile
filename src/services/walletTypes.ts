@@ -1,0 +1,4 @@
+import type { PayoutWallet } from './settingsTypes';
+export type WalletPack = { usd: number; stars: number; bonusStars?: number; totalUsd?: number; taxUsd?: number; badge?: string };
+export type Wallet = PayoutWallet & { balance: number; balanceUsd?: number; bonusBalance: number; spentThisMonthStars?: number; spentThisMonthUsd?: number; monthlySpendingLimitUsd: number; spendingLimitOptionsUsd?: number[]; topUpPacks?: WalletPack[]; referralIncome?: { creators: number; thisMonthUsd: number }; automaticIncome?: { items: { id: string; subscriber?: { name?: string; username?: string }; world?: { title?: string }; stars: number; usd: number }[] } };
+export type WalletEntry = { id: string; event: string; starsChange: number; usdAmount?: number; metadata?: { usdAmount?: number }; createdAt: string; counterparty?: { name?: string; username?: string; avatar?: string }; publication?: { title?: string } };

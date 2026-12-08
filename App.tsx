@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { monitorScreen } from './src/services/monitoring';
 import { ActivityIndicator, Alert, Linking, StyleSheet, View } from 'react-native';
+import { StoryComposer } from './src/components/StoryComposer';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationBar } from 'expo-navigation-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -28,8 +29,9 @@ export default function App() {
   const [restoring, setRestoring] = useState(true);
   const [activeTab, setActiveTab] = useState<MainTab>('seen');
   const [createIntent, setCreateIntent] = useState<CreateTarget | null>(null);
+  const [storyVersion, setStoryVersion] = useState(0);
   const [messagesTab, setMessagesTab] = useState<'all' | 'direct'>('all');
-  useEffect(() => monitorScreen(restoring ? 'restore' : !session ? 'login' : createIntent === 'experience' ? 'create' : activeTab), [restoring, Boolean(session), createIntent, activeTab]);
+  useEffect(() => monitorScreen(restoring ? 'restore' : !session ? 'login' : createIntent === 'story' || createIntent === 'experience' ? 'create' : activeTab), [restoring, Boolean(session), createIntent, activeTab]);
 
   useEffect(() => {
     authStorage.read().then(setSession).finally(() => setRestoring(false));
@@ -64,6 +66,7 @@ export default function App() {
   }, [session?.accessToken, session?.user.id, session?.user._id]);
 
   const navigateToCreate = async (target: CreateTarget) => {
+    if (target === 'story') { setCreateIntent('story'); return; }
     if (target === 'experience') {
       setCreateIntent('experience');
       return;
@@ -101,11 +104,12 @@ export default function App() {
       <StatusBar style="light" />
       <NavigationBar style="dark" />
       {session?.accessToken ? <CallLifecycle session={session}>{(
-        createIntent === 'experience' ? <CreateExperienceScreen session={session} onClose={() => setCreateIntent(null)} onPublished={() => setActiveTab('profile')} />
+        createIntent === 'story' ? <StoryComposer accessToken={session.accessToken} onBack={() => setCreateIntent(null)} onDone={() => { setCreateIntent(null); setStoryVersion(value => value + 1); setActiveTab('profile'); }} />
+          : createIntent === 'experience' ? <CreateExperienceScreen session={session} onClose={() => setCreateIntent(null)} onPublished={() => setActiveTab('profile')} />
           : activeTab === 'discover' ? <DiscoverScreen session={session} onNavigate={setActiveTab} />
           : activeTab === 'wall' ? <WallScreen createIntent={createIntent} onCreateIntentHandled={() => setCreateIntent(null)} session={session} onNavigate={setActiveTab} />
             : activeTab === 'messages' ? <MessagesScreen initialTab={messagesTab} session={session} onNavigate={(tab) => { setMessagesTab('all'); setActiveTab(tab); }} />
-              : activeTab === 'profile' ? <ProfileScreen onLogout={async () => { await authStorage.clear(); setSession(null); }} session={session} onNavigate={setActiveTab} onCreate={navigateToCreate} onDirectAccess={() => { setMessagesTab('direct'); setActiveTab('messages'); }} />
+              : activeTab === 'profile' ? <ProfileScreen key={storyVersion} onLogout={async () => { await authStorage.clear(); setSession(null); }} session={session} onNavigate={setActiveTab} onCreate={navigateToCreate} onDirectAccess={() => { setMessagesTab('direct'); setActiveTab('messages'); }} />
                 : <SeenScreen session={session} onCreate={navigateToCreate} onNavigate={setActiveTab} onLogout={async () => { await authStorage.clear(); setSession(null); }} />
       )}</CallLifecycle> : <LoginScreen onAuthenticated={setSession} />}
     </SafeAreaProvider>

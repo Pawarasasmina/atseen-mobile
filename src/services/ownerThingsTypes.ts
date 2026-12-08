@@ -1,0 +1,4 @@
+import type { ExperiencePublication } from '../types';
+export type GiftThanks = { id?: string; _id?: string; type?: string; preview?: string; message?: string; title?: string; createdAt?: string; relatedCreator?: { name?: string; displayName?: string; username?: string; avatar?: string; avatarUrl?: string }; actor?: { name?: string; displayName?: string; username?: string; avatar?: string; avatarUrl?: string }; metadata?: { giftName?: string; giftImageUrl?: string }; giftImageUrl?: string; gift?: { name?: string; imageUrl?: string } };
+export type OwnerInvitations = { code: string; joinedCount: number; ringEarned: boolean; friends: { id: string; name?: string; username?: string; avatar?: string }[] };
+export type OwnerEntitlement = { id: string; status: string; publication: ExperiencePublication | null };

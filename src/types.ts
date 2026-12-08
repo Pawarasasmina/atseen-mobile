@@ -1,4 +1,5 @@
 export type User = {
+  profileAccountType?: 'personal' | 'creator' | 'business';
   id?: string;
   _id?: string;
   name?: string;
@@ -19,6 +20,10 @@ export type User = {
   statusLine?: string;
   personalLine?: string;
   read_receipts?: boolean;
+  memberNumber?: number;
+  showMemberNumber?: boolean;
+  createdAt?: string;
+  city?: string;
 };
 
 export type ActiveStatus = {
@@ -61,7 +66,7 @@ export type ExperiencePublication = Seen & {
   draftVersion?: number;
 };
 
-export type DiscoverStory = { id: string; mediaUrl?: string; image?: string; thumbnailUrl?: string; mediaType?: string; caption?: string; duration?: number; viewed?: boolean; owner?: User; createdAt?: string; allowReactions?: boolean; allowReplies?: boolean; allowSharing?: boolean; audience?: string; editorMetadata?: { flattened?: boolean; sharedCard?: import('./utils/sharedNoteStory').SharedNoteCard; sourceStoryId?: string; mentions?: { userId?: string }[] }; viewerReaction?: string | null };
+export type DiscoverStory = { id: string; mediaUrl?: string; image?: string; thumbnailUrl?: string; mediaType?: string; caption?: string; duration?: number; viewed?: boolean; owner?: User; createdAt?: string; allowReactions?: boolean; allowReplies?: boolean; allowSharing?: boolean; audience?: string; editorMetadata?: import('./utils/storyEditor').StoryEditorData & { sharedCard?: import('./utils/sharedNoteStory').SharedNoteCard; sourceStoryId?: string; }; viewerReaction?: string | null };
 export type DiscoverWorld = { id?: string; title?: string; route?: string; peopleCount?: number; memberCount?: number };
 export type DiscoverPerson = User & {
   userId?: string; creatorId?: string; coverImage?: string; cover?: string; category?: string; city?: string; country?: string; location?: string;
@@ -158,7 +163,7 @@ export type Message = {
   audio?: { url?: string; duration?: number; waveform?: number[] } | null;
   video?: { url?: string; duration?: number; width?: number; height?: number } | null;
   gift?: { giftId?: string; id?: string; name?: string; caption?: string; stars?: number; imageUrl?: string; displayScale?: number; imagePositionX?: number; imagePositionY?: number; idleMotion?: string; motionDelay?: number; showShine?: boolean; showHalo?: boolean; effectFamily?: string; celebrationTier?: string; objectEffect?: string; animationConfigured?: boolean } | null;
-  sharedContent?: { contentType?: string; contentId?: string | null; route?: string; title?: string; previewText?: string; imageUrl?: string; author?: User | null } | null;
+  sharedContent?: { contentType?: string; contentId?: string | null; route?: string; title?: string; previewText?: string; imageUrl?: string; author?: User | null; ticket?: { number?: number; city?: string; joinedAt?: string } } | null;
   readAt?: string | null;
   delivered?: boolean;
   reactions?: { emoji?: string; userId?: string; count?: number }[];
@@ -226,7 +231,7 @@ export type DirectAccessWindow = {
   questionQuote?: string;
 };
 
-export type ProfilePhoto = { id?: string; mediaUrl?: string; url?: string; thumbnailUrl?: string; mediaType?: string; type?: string; duration?: number; caption?: string; createdAt?: string | null };
+export type ProfilePhoto = { editorMetadata?: import('./utils/storyEditor').StoryEditorData; id?: string; mediaUrl?: string; url?: string; thumbnailUrl?: string; mediaType?: string; type?: string; duration?: number; caption?: string; createdAt?: string | null };
 export type PhotoReactions = { reactionCount: number; reactionBreakdown: Record<string, number>; viewerReaction: string | null; reactionPreview: (User & { emoji?: string })[]; reactors?: (User & { emoji?: string })[] };
 export type ProfileGift = { id: string; name?: string; imageUrl?: string; stars?: number; source?: string; visibility?: string; fresh?: boolean; hiddenFromProfile?: boolean; featuredOnProfile?: boolean; thankedAt?: string | null; createdAt?: string; sender?: User };
 export type ProfileSeries = { id: string; name: string; coverMedia?: SeenMedia; seenCount?: number; previewSeens?: Seen[]; isPinned?: boolean };
@@ -234,6 +239,7 @@ export type PageInfo = { page: number; limit: number; total: number; pages?: num
 export type UnifiedProfile = {
   profile: User & {
     ownerUserId?: string;
+    joinedAt?: string;
     friendInviteRingEarned?: boolean;
     memberNumber?: number;
     showMemberNumber?: boolean;
