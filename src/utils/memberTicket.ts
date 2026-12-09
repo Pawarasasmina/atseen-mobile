@@ -1,8 +1,8 @@
 type TicketSource = { memberNumber?: number; showMemberNumber?: boolean; city?: string; joinedAt?: string; createdAt?: string };
 export type MemberTicketData = { number: number; label: string; city: string; joinedAt: string; date: string; footer: string };
-export function memberTicketData(profile: TicketSource, user: TicketSource = {}): MemberTicketData | null {
+export function memberTicketData(profile: TicketSource, user: TicketSource = {}, maximum = 10000): MemberTicketData | null {
   const number = profile.memberNumber ?? user.memberNumber;
-  if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1 || number > 10000 || (profile.showMemberNumber ?? user.showMemberNumber) === false) return null;
+  if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1 || number > maximum || (profile.showMemberNumber ?? user.showMemberNumber) === false) return null;
   const city = (profile.city || user.city || '').trim();
   const joinedAt = profile.joinedAt || profile.createdAt || user.createdAt || '';
   const date = joinedAt ? new Date(joinedAt) : null;

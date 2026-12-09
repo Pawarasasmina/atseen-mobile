@@ -102,14 +102,14 @@ async function request<T>(path: string, options: RequestInit = {}, explicitAcces
   let body: any;
   try {
     const result = await withRequestTimeout(async signal => {
-      const response = await monitoredRequest(path, () => nativeStoryUpload ? import('./storyFileUpload').then(module => module.uploadStoryFile(`${API_BASE_URL}${path}`, options, accessToken)) : onUploadProgress ? uploadResponse(`${API_BASE_URL}${path}`, options, accessToken, onUploadProgress) : fetch(`${API_BASE_URL}${path}`, { ...options, signal, credentials: 'include', headers: headersFor(options, accessToken) }));
+      const response = await monitoredRequest(path, () => path === '/profile/me/avatar' && options.body instanceof FormData ? import('./avatarFileUpload').then(module => module.uploadAvatarFile(`${API_BASE_URL}${path}`, options, accessToken)) : nativeStoryUpload ? import('./storyFileUpload').then(module => module.uploadStoryFile(`${API_BASE_URL}${path}`, options, accessToken)) : onUploadProgress ? uploadResponse(`${API_BASE_URL}${path}`, options, accessToken, onUploadProgress) : fetch(`${API_BASE_URL}${path}`, { ...options, signal, credentials: 'include', headers: headersFor(options, accessToken) }));
       return { response, body: await response.json().catch(() => ({})) };
     }, options.body instanceof FormData ? 120000 : 20000, options.signal);
     response = result.response; body = result.body;
   } catch (cause) {
     if (cause instanceof RequestTimeoutError) throw cause;
-    if ((cause as { code?: string })?.code === 'STORY_UPLOAD_FILE') throw cause;
-    throw new Error(`Network request failed. Check that the backend is reachable at ${API_BASE_URL}.`);
+    if (['STORY_UPLOAD_FILE', 'AVATAR_UPLOAD_FILE'].includes((cause as { code?: string })?.code || '')) throw cause;
+    throw new Error('Could not connect. Check your internet connection and try again.');
   }
   if (!response.ok) {
     if (response.status === 401 && retry) {
@@ -197,6 +197,11 @@ async function allArchivePages<T>(load: (page: number) => Promise<{ items: T[]; 
 }
 
 export const api = {
+  updateBusinessContact: (kind: 'call' | 'directions' | 'website', value: string) => request<{ businessContact: NonNullable<UnifiedProfile['profile']['businessContact']> }>('/profile/me/business-contact', { method: 'PATCH', body: JSON.stringify({ kind, value }) }),
+  exchangeMobileGoogle: (code: string, verifier: string) => request<Session>('/auth/google/mobile-exchange', { method: 'POST', body: JSON.stringify({ code, verifier }) }, '', false),
+  saveDeviceLogin: (token: string) => request<{ token: string }>('/auth/saved-login', { method: 'POST', body: '{}' }, token),
+  resumeDeviceLogin: (token: string) => request<Session>('/auth/saved-login/resume', { method: 'POST', body: JSON.stringify({ token }) }, '', false),
+  forgetDeviceLogin: (token: string) => request<unknown>('/auth/saved-login/forget', { method: 'POST', body: JSON.stringify({ token }) }, '', false),
   checkUsername: (username: string, signal?: AbortSignal) => request<{ username: string; available: boolean }>(`/profile/username-availability?username=${encodeURIComponent(username)}`, { signal }, '', false),
   updateAccountType: async (profileType: string, category: string, contactButtons: string[]) => {
     const result = await request<{ user: User }>('/auth/profile-type', { method: 'PUT', body: JSON.stringify({ profileType, category, contactButtons, confirmed: true }) });
@@ -204,6 +209,7 @@ export const api = {
     return result;
   },
   register: (payload: { firstName: string; lastName: string; username: string; identifier: string; password: string; dateOfBirth: string; preferredLanguage: string }) => request<Session>('/auth/register', { method: 'POST', body: JSON.stringify(payload) }, '', false),
+  matchOnboardingContacts: (phoneNumbers: string[]) => request<{ suggestions: import('./onboardingTypes').SuggestedPerson[] }>('/onboarding/contacts/match', { method: 'POST', body: JSON.stringify({ phoneNumbers }) }),
   getOnboarding: (accessToken?: string) => request<import('./onboardingTypes').OnboardingState>('/onboarding', {}, accessToken || ''),
   saveOnboarding: (step: import('./onboardingTypes').OnboardingAction, payload = {}, accessToken = '') => request<import('./onboardingTypes').OnboardingState>(`/onboarding/${step}`, { method: step === 'complete' ? 'POST' : 'PUT', body: JSON.stringify(payload) }, accessToken),
   getOnboardingSuggestions: () => request<{ suggestions: import('./onboardingTypes').SuggestedPerson[] }>('/onboarding/suggestions'),
@@ -216,6 +222,7 @@ export const api = {
   },
   restoreArchivedPublication: (id: string, statusVersion: number) => request<unknown>(`/publications/mine/${encodeURIComponent(id)}/restore`, { method: 'POST', body: JSON.stringify({ statusVersion }) }),
   restoreArchivedPost: (id: string) => request<unknown>(`/posts/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
+  getWaysToEarn: () => request<import('./waysToEarnTypes').WaysToEarnData>('/creator/ways-to-earn'),
   getCreatorDashboard: () => request<import('./creatorDashboardTypes').CreatorDashboard>('/creator/dashboard'),
   getCreatorGrow: () => request<import('./creatorDashboardTypes').CreatorGrow>('/creator/grow'),
   getCreatorInvitationLanding: (code: string) => request<import('./creatorDashboardTypes').GrowInvitationLanding>(`/creator/referrals/${encodeURIComponent(code)}/landing`),
@@ -260,7 +267,7 @@ export const api = {
     await syncSessionUser();
     return result;
   },
-  getEditProfile: () => request<{ account: { email: string }; profile: { displayName: string; username: string; profilePhoto?: string; bio?: string; city?: string; country?: string; preferredLanguage?: string; phoneNumber?: string; whatsapp?: string; socialLinks?: { platform: string; url: string }[] } }>('/profile/me'),
+  getEditProfile: () => request<{ account: { email: string; phone?: string; firstName?: string; lastName?: string }; profile: { displayName: string; username: string; profilePhoto?: string; bio?: string; city?: string; country?: string; preferredLanguage?: string; phoneNumber?: string; whatsapp?: string; socialLinks?: { platform: string; url: string }[] } }>('/profile/me'),
   getSettingsAccounts: (kind: 'blocked' | 'muted') => request<{ items: { id: string; displayName: string; username?: string; profilePhoto?: string; muteTypes?: string[]; kind?: 'group' }[] }>(`/settings/${kind}-accounts`),
   removeSettingsAccount: (kind: 'blocked' | 'muted', id: string) => request<unknown>(`/settings/${kind}-accounts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   updateAccountLanguage: (preferredLanguage: string) => request<unknown>('/settings/account', { method: 'PATCH', body: JSON.stringify({ preferredLanguage }) }),

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import * as Location from 'expo-location';
+import { currentMobilePlace, searchMobilePlaces } from '../services/mobileLocations';
 import { api } from '../services/api';
 import { colors } from '../theme';
 import { popularWallPlaces, wallMapTiles, wallPlaceForValue, worldwide } from '../utils/wallLocations';
@@ -15,13 +15,13 @@ function MapPreview({ place }: { place: WallPlace }) {
   const tiles = wallMapTiles(place, width);
   return <View accessibilityLabel={`Map preview: ${place.name}`} onLayout={event => setWidth(event.nativeEvent.layout.width)} style={s.map}>
     {!failed ? tiles.map(tile => <Image accessibilityIgnoresInvertColors key={tile.uri} source={{ uri: tile.uri, headers: { 'User-Agent': 'OnlyMe-Mobile/1.0' } }} onError={() => setFailed(true)} style={[s.tile, { left: tile.left, top: tile.top }]} />) : null}
-    {failed || !tiles.length ? <View style={s.mapFallback}><Ionicons name="map-outline" color={colors.faint} size={32} /><Text style={s.hint}>{failed ? 'Map preview unavailable' : 'Select a place to preview the map'}</Text></View> : null}
+    {failed || !tiles.length ? <View style={s.mapFallback}><Ionicons name="map-outline" color={colors.faint} size={32} /><Text style={s.hint}>{failed || place.label ? 'Map preview unavailable' : 'Select a place to preview the map'}</Text></View> : null}
     <View pointerEvents="none" style={s.mapMarker}><Text numberOfLines={1} style={s.mapLabel}>{place.name}</Text><View style={s.pulse}><View style={s.pin} /></View></View>
     <Pressable accessibilityRole="link" accessibilityLabel="OpenStreetMap contributors" onPress={() => Linking.openURL('https://www.openstreetmap.org/copyright')} style={s.credit}><Text style={s.creditText}>© OpenStreetMap</Text></Pressable>
   </View>;
 }
 
-export function GlobalLocationSheet({ visible, value, onClose, onSelect }: { visible: boolean; value: string; onClose: () => void; onSelect: (place: WallPlace) => void }) {
+export function GlobalLocationSheet({ visible, value, onClose, onSelect, allowWorldwide = true, allowManualAddress = false }: { allowWorldwide?: boolean; allowManualAddress?: boolean; visible: boolean; value: string; onClose: () => void; onSelect: (place: WallPlace) => void }) {
   const [selected, setSelected] = useState<WallPlace>(worldwide);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<WallPlace[]>([]);
@@ -38,44 +38,39 @@ export function GlobalLocationSheet({ visible, value, onClose, onSelect }: { vis
     if (!visible || query.trim().length < 2) return () => { revision.current++; };
     setLoading(true);
     const timer = setTimeout(() => {
-      api.searchWallLocations({ q: query.trim(), language: 'en' }).then(data => { if (request === revision.current) setResults(data.items || []); }).catch(reason => { if (request === revision.current) setError(reason instanceof Error ? reason.message : 'Could not search locations.'); }).finally(() => { if (request === revision.current) setLoading(false); });
+      searchMobilePlaces(query.trim()).then(items => { if (request === revision.current) setResults(items); }).catch(reason => { if (request === revision.current) setError(reason instanceof Error ? reason.message : 'Could not search locations.'); }).finally(() => { if (request === revision.current) setLoading(false); });
     }, 300);
     return () => { clearTimeout(timer); revision.current++; };
   }, [visible, query, retry]);
   const chooseCurrent = async () => {
     const request = ++revision.current;
     setLocating(true); setLoading(false); setError('');
-    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const permission = await Location.requestForegroundPermissionsAsync();
+      const place = await currentMobilePlace();
       if (request !== revision.current) return;
-      if (!permission.granted) throw new Error('Location access is off. Allow it in device settings, or search for your area.');
-      const position = await Promise.race([Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Could not find your location. Please try again or search for your area.')), 10000); })]);
-      if (request !== revision.current) return;
-      const data = await api.searchWallLocations({ latitude: String(position.coords.latitude), longitude: String(position.coords.longitude), language: 'en' });
-      if (request !== revision.current) return;
-      if (!data.items?.[0]) throw new Error('Could not identify your area. Please search for a city or district.');
-      setSelected(data.items[0]); setCurrent(data.items[0]);
+      setSelected(place); setCurrent(place);
     } catch (reason) { if (request === revision.current) setError(reason instanceof Error ? reason.message : 'Could not find your location.'); }
-    finally { if (timer) clearTimeout(timer); if (request === revision.current) setLocating(false); }
+    finally { if (request === revision.current) setLocating(false); }
   };
+
   const choose = (place: WallPlace) => { revision.current++; setLocating(false); setLoading(false); setError(''); setSelected(place); };
   const row = (place: WallPlace, icon: keyof typeof Ionicons.glyphMap = 'location-outline') => <Pressable accessibilityRole="button" accessibilityState={{ selected: selected.label === place.label }} key={place.id || place.label} onPress={() => choose(place)} style={s.row}><View style={s.icon}><Ionicons name={icon} color={colors.blue} size={17} /></View><View style={s.rowBody}><Text style={s.rowTitle}>{place.name}</Text><Text style={s.hint}>{place.subtitle}</Text></View>{selected.label === place.label ? <Ionicons name="checkmark" color={colors.blue} size={23} /> : null}</Pressable>;
   return <Modal transparent animationType="slide" visible={visible} onRequestClose={onClose}><SafeAreaProvider><View style={s.overlay}>
     <Pressable accessibilityRole="button" accessibilityLabel="Close area picker" onPress={onClose} style={StyleSheet.absoluteFill} />
     <SafeAreaView edges={['top', 'left', 'right']} style={s.safe}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.keyboard}>
       <SafeAreaView edges={['bottom']} style={s.sheet}>
-        <View style={s.handle} /><View style={s.header}><Text style={s.title}>Location</Text><Pressable accessibilityRole="button" accessibilityLabel="Close location picker" onPress={onClose} style={s.close}><Ionicons name="close" size={19} color={colors.muted} /></Pressable></View>
-        <MapPreview place={selected} />
+        <View style={s.handle} /><View style={s.header}><Text style={s.title}>{allowWorldwide ? 'Location' : 'Business location'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close location picker" onPress={onClose} style={s.close}><Ionicons name="close" size={19} color={colors.muted} /></Pressable></View>
+        {allowWorldwide || selected.label ? <MapPreview place={selected} /> : <View style={[s.map, { justifyContent: 'center', alignItems: 'center' }]}><Ionicons name="location-outline" size={32} color={colors.faint} /><Text style={s.hint}>Choose your business location</Text></View>}
         <View style={s.search}><Ionicons name="search-outline" size={18} color={colors.faint} /><TextInput accessibilityLabel="Search a city, district or place" placeholder="Search a city, district or place" placeholderTextColor={colors.faint} value={query} onChangeText={setQuery} maxLength={120} style={s.input} autoCorrect={false} />{query ? <Pressable accessibilityLabel="Clear location search" hitSlop={8} onPress={() => setQuery('')}><Ionicons name="close-circle" color={colors.faint} size={18} /></Pressable> : null}</View>
         <ScrollView keyboardShouldPersistTaps="handled" style={s.list}>
-          {!query.trim() ? <>{row(worldwide, 'globe-outline')}<Pressable accessibilityRole="button" disabled={locating} onPress={chooseCurrent} style={s.row}><View style={s.icon}><Ionicons name="navigate" size={16} color={colors.muted} /></View><View style={s.rowBody}><Text style={s.rowTitle}>{current?.name || 'Current location'}</Text><Text style={s.hint}>{locating ? 'Finding your area…' : current ? 'Current location' : 'Use your device location'}</Text></View>{locating ? <ActivityIndicator color={colors.blue} /> : null}</Pressable><Text style={s.popular}>POPULAR</Text></> : null}
+          {!query.trim() ? <>{allowWorldwide ? row(worldwide, 'globe-outline') : null}<Pressable accessibilityRole="button" disabled={locating} onPress={chooseCurrent} style={s.row}><View style={s.icon}><Ionicons name="navigate" size={16} color={colors.muted} /></View><View style={s.rowBody}><Text style={s.rowTitle}>{current?.name || 'Current location'}</Text><Text style={s.hint}>{locating ? 'Finding your area…' : current ? 'Current location' : 'Use your device location'}</Text></View>{locating ? <ActivityIndicator color={colors.blue} /> : null}</Pressable><Text style={s.popular}>POPULAR</Text></> : null}
           {loading ? <ActivityIndicator color={colors.blue} style={s.status} /> : null}
           {error ? <View style={s.status}><Text style={s.hint}>{error}</Text><Pressable onPress={() => query.trim().length >= 2 ? setRetry(count => count + 1) : chooseCurrent()}><Text style={s.retry}>Retry</Text></Pressable></View> : null}
-          {!loading && !error ? (query.trim().length >= 2 ? results : !query.trim() ? popularWallPlaces : []).map(place => row(place)) : null}
+          {!loading ? (query.trim().length >= 2 ? error ? [] : results : !query.trim() ? popularWallPlaces : []).map(place => row(place)) : null}
+          {allowManualAddress && query.trim().length >= 3 && !loading && (error || !results.length) ? <Pressable accessibilityRole="button" accessibilityLabel="Use this address" onPress={() => choose({ name: query.trim(), label: query.trim(), kind: 'address' })} style={s.row}><View style={s.icon}><Ionicons name="location-outline" color={colors.blue} size={17} /></View><View style={s.rowBody}><Text style={s.rowTitle}>Use this address</Text><Text style={s.hint}>{query.trim()}</Text><Text style={s.hint}>Entered manually; opens in Google Maps</Text></View></Pressable> : null}
           {!loading && !error && query.trim().length >= 2 && !results.length ? <Text style={[s.hint, s.status]}>No places found. Try another city or district.</Text> : query.trim().length === 1 ? <Text style={[s.hint, s.status]}>Type at least two characters to search.</Text> : null}
         </ScrollView>
-        <Pressable accessibilityRole="button" onPress={() => { onSelect(selected); onClose(); }} style={s.done}><Text numberOfLines={1} style={s.doneText}>Done · {selected.name}</Text></Pressable>
+        <Pressable accessibilityRole="button" disabled={!allowWorldwide && !selected.label.trim()} onPress={() => { if (!allowWorldwide && !selected.label.trim()) return; onSelect(selected); onClose(); }} style={[s.done, !allowWorldwide && !selected.label.trim() && { opacity: .4 }]}><Text numberOfLines={1} style={s.doneText}>{!allowWorldwide && !selected.label.trim() ? 'Choose a location' : `Done \u00b7 ${selected.name}`}</Text></Pressable>
       </SafeAreaView>
     </KeyboardAvoidingView></SafeAreaView>
   </View></SafeAreaProvider></Modal>;

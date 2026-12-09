@@ -77,3 +77,15 @@ test('birthday masks DD.MM.YYYY and submits ISO only for valid adult birthdays',
   assert.match(birthday.registrationBirthday('29.02.2001', now).error, /valid birthday/);
   assert.match(birthday.registrationBirthday('1995-04-23', now).error, /DD.MM.YYYY/);
 });
+test('birthday picker preserves local calendar dates and reopens the current selection', () => {
+  const now = new Date(2026, 11, 8, 12);
+  const selected = new Date(1995, 3, 23);
+  assert.equal(birthday.formatPickedBirthday(selected), '23.04.1995');
+  const reopened = birthday.birthdayPickerValue('23.04.1995', now);
+  assert.equal(reopened.getFullYear(), 1995);
+  assert.equal(reopened.getMonth(), 3);
+  assert.equal(reopened.getDate(), 23);
+  for (const invalid of ['', '31.02.1995', '01.01.2099', 'partial']) {
+    assert.equal(birthday.formatPickedBirthday(birthday.birthdayPickerValue(invalid, now)), '08.12.2008');
+  }
+});

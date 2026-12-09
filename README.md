@@ -30,3 +30,15 @@ Authenticated users load `/api/onboarding` before the main tabs. The server deci
 Account type and interests remain editable in native Settings; contact details are in Edit profile. Changes use the same database and APIs as the web frontend. The backend must include mobile registration tokens in its registration response.
 
 Validate with `npm run typecheck`, `npm run test:onboarding`, and from `backend`, `node --test src/services/mobileOnboarding.test.js src/validators/onboardingValidator.test.js src/validators/authValidator.test.js`. The service tests stub persistence and do not require a running MongoDB. Device checks should cover a new account in each category, relaunch halfway through, denied photo permission, failed requests/retry, and changing account type and interests after completion.
+
+### Mobile Google sign-in
+
+The mobile app uses the existing Google web OAuth client and callback, then exchanges a one-time code bound to a device-generated verifier. Deploy the updated backend before testing the mobile button.
+
+- Existing deployment referenced by `frontend/vercel.json`: `https://onlyme-backend-3uoh.onrender.com`.
+- In Google Auth Platform > Clients > the web OAuth client, add `https://onlyme-backend-3uoh.onrender.com/api/auth/google/callback` to Authorized redirect URIs.
+- On that backend, set `GOOGLE_CALLBACK_URL` to the same exact URI and retain the matching `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`.
+- For a mobile build using that deployment, set `EXPO_PUBLIC_API_BASE_URL=https://onlyme-backend-3uoh.onrender.com/api`. Keep the backend and mobile API pointed at the same deployment/database; a localhost callback cannot be completed by a physical phone.
+- Rebuild the development app after installing `expo-web-browser` and `expo-crypto`; its configured callback scheme is `onlyme://auth/google`.
+- Apple sign-in remains disabled. Password login, recovery, terms/privacy, and account creation remain available.
+- Accounts remembered before saved-login credentials existed must opt in once while signed in. The app offers this before logout if no saved credential exists for the account. No password is stored.
