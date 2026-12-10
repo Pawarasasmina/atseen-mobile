@@ -413,7 +413,15 @@ export const api = {
   createSeenSeries: (name: string, accessToken?: string) => request<{ series: { id: string; name: string } }>('/publications/series', { method: 'POST', body: JSON.stringify({ name }) }, accessToken || ''),
   addSeenToSeries: (seriesId: string, id: string, accessToken?: string) => request<{ publication: ExperiencePublication }>(`/publications/series/${encodeURIComponent(seriesId)}/seens/${encodeURIComponent(id)}`, { method: 'POST' }, accessToken || ''),
   removeSeenFromSeries: (seriesId: string, id: string, accessToken?: string) => request<{ publication: ExperiencePublication }>(`/publications/series/${encodeURIComponent(seriesId)}/seens/${encodeURIComponent(id)}`, { method: 'DELETE' }, accessToken || ''),
-  getSeenActivity: (accessToken?: string) => request<{ items: { id: string; title?: string; description?: string; preview?: string; createdAt?: string; target?: { type?: string; id?: string } }[] }>('/fan/activity?limit=30', {}, accessToken || ''),
+  getSeenActivity: (accessToken?: string, direction: import('./activityTypes').ActivityDirection = 'received', filter = 'all', page = 1, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ direction, filter, page: String(page), limit: '30' });
+    if (direction === 'received' && filter === 'all') { const now = new Date(); params.set('todayStart', new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString()); }
+    return request<import('./activityTypes').ActivityResult>(`/fan/activity?${params}`, { signal }, accessToken || '');
+  },
+  acknowledgeActivity: (id: string) => request(`/fan/activity/${encodeURIComponent(id)}/acknowledge`, { method: 'POST' }),
+  acknowledgeAllActivity: () => request('/fan/activity/acknowledge-all', { method: 'POST' }),
+  getActivityStory: (id: string) => request<{ story: import('../types').DiscoverStory }>(`/stories/${encodeURIComponent(id)}`),
+  getActivityLedger: (page = 1, signal?: AbortSignal) => request<{ items: import('./activityTypes').ActivityLedgerEntry[]; pagination?: { pages?: number; total?: number } }>(`/wallet/ledger?page=${page}&limit=30`, { signal }),
   getProfileActivityCount: () => request<{ unreadCount: number }>('/fan/activity?direction=received&filter=all&limit=1&page=1'),
   getSeen: (id: string, accessToken?: string) => request<{ publication: Seen }>(`/publications/${encodeURIComponent(id)}`, {}, accessToken || ''),
   trackContentView: (id: string, accessToken?: string) => request<{ recorded?: boolean }>('/analytics/events', { method: 'POST', body: JSON.stringify({ entityId: id, entityType: 'seen', eventType: 'CONTENT_VIEW', source: 'seen', sessionId: contentViewSessionId }) }, accessToken || '').catch(() => ({ recorded: false })),
