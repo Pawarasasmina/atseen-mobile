@@ -1,3 +1,4 @@
+import { HintAnchor } from '../FirstTimeHints';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
@@ -35,10 +36,10 @@ export function ProfileHighlights({ ownerId, revision, onView }: { ownerId: stri
     } catch (reason) { Alert.alert('Could not update highlight', reason instanceof Error ? reason.message : 'Please retry.'); }
     finally { locked.current = false; setBusy(false); }
   };
-  return <><ScrollView ref={row} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row} onContentSizeChange={() => { if (revealCreated.current) { revealCreated.current = false; row.current?.scrollToEnd({ animated: true }); } }}>
+  return <><HintAnchor id="highlights" enabled={!creating && !editing}><ScrollView ref={row} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row} onContentSizeChange={() => { if (revealCreated.current) { revealCreated.current = false; row.current?.scrollToEnd({ animated: true }); } }}>
     {items.map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`View ${item.name}; hold to manage`} onLongPress={() => { setName(item.name); setEditing(item); }} onPress={() => onView(item.stories.map(story => ({ ...story, mediaUrl: story.mediaUrl || story.image })))} style={s.item}><View style={s.cover}>{item.stories.length ? <HighlightStoryCover story={item.stories.find(story => (story.thumbnailUrl || story.mediaUrl || story.image) === item.coverUrl) || item.stories[0]} /> : <ProfileImage uri={item.coverUrl} style={StyleSheet.absoluteFill} />}</View><Text numberOfLines={1} style={s.label}>{item.name}</Text></Pressable>)}
     <Pressable accessibilityRole="button" accessibilityLabel="Create story highlight" onPress={() => setCreating(true)} style={s.item}><View style={[s.cover, s.add]}><Feather name="plus" size={23} color={colors.muted} /></View><Text style={s.label}>New</Text></Pressable>
-  </ScrollView>{error && !editing ? <Pressable onPress={() => setRetry(value => value + 1)}><Text style={s.error}>{error}</Text></Pressable> : null}
+  </ScrollView></HintAnchor>{error && !editing ? <Pressable onPress={() => setRetry(value => value + 1)}><Text style={s.error}>{error}</Text></Pressable> : null}
   {creating ? <HighlightCreator onClose={() => setCreating(false)} onCreated={highlight => { revealCreated.current = true; setItems(old => [...old.filter(item => item.id !== highlight.id), highlight]); setCreating(false); AccessibilityInfo.announceForAccessibility('Added to your profile'); setRetry(value => value + 1); }} /> : null}
   {editing ? <ProfileSheet title="Edit highlight" onClose={() => { if (!busy) setEditing(null); }}><TextInput accessibilityLabel="Highlight name" placeholder="Highlight name" placeholderTextColor={colors.faint} editable={!busy} maxLength={30} value={name} onChangeText={setName} style={s.input} />
     <SheetRow title={busy ? 'Saving…' : 'Save highlight'} disabled={busy || !name.trim()} onPress={() => void save()} />

@@ -1,3 +1,4 @@
+import { COIN_IMAGE } from '../CoinIcon';
 import { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Feather, Ionicons } from '@expo/vector-icons';
@@ -25,7 +26,7 @@ export function CreatorPayoutInfoSheet({ onClose, openWeb }: { onClose: () => vo
   ].join(' ');
   const link = (title: string, action: () => void) => <Pressable accessibilityRole="button" onPress={action} style={s.linkButton}><Text style={s.link}>{title}</Text></Pressable>;
   const rows = [
-    { icon: <Image source={require('../../../assets/profile-coin.png')} style={{ width: 17, height: 17 }} />, title: rate ? `${rate} coins = $1, always` : 'Coins to dollars', copy: rate ? `Gifts, paid Seens, your World and Direct Access — every ${rate} coins spent on you are $1 on your balance the moment they arrive. Wherever the fan bought them, bonus coins included.` : 'Gifts, paid Seens, your World and Direct Access are credited in dollars at your Wallet’s exchange rate.' },
+    { icon: <Image source={COIN_IMAGE} style={{ width: 17, height: 17 }} />, title: rate ? `${rate} coins = $1, always` : 'Coins to dollars', copy: rate ? `Gifts, paid Seens, your World and Direct Access — every ${rate} coins spent on you are $1 on your balance the moment they arrive. Wherever the fan bought them, bonus coins included.` : 'Gifts, paid Seens, your World and Direct Access are credited in dollars at your Wallet’s exchange rate.' },
     { icon: <Feather name="calendar" size={15} color="#BFE3FF" />, title: days ? `Ready in ${days} days` : 'Clearing period', copy: 'New creators wait 14 days, then 7, then 3 as trust grows.' },
     { icon: <Ionicons name="business-outline" size={15} color="#BFE3FF" />, title: 'To your bank, monthly', copy: bankCopy },
     { icon: <Feather name="check" size={15} color="#BFE3FF" />, title: 'Free to create', copy: 'No subscription, no listing fees.' },

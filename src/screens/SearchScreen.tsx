@@ -1,3 +1,4 @@
+import { COIN_IMAGE } from '../components/CoinIcon';
 import { LinearGradient } from 'expo-linear-gradient';
 import { OfficialSeenScreen } from './OfficialSeenScreen';
 import { StatusEye } from '../components/StatusEye';
@@ -73,7 +74,7 @@ function PaidRow({ hit, onOpen, world = false }: { hit: SearchHit; onOpen: () =>
   return <Pressable accessibilityRole="button" accessibilityLabel={`Open ${hit.title}`} onPress={onOpen} style={s.paidRow}>
     <View style={s.paidThumb}><SearchCover hit={hit} /></View>
     <View style={s.rowCopy}><Text numberOfLines={2} style={s.resultTitle}>{hit.title}</Text><Text numberOfLines={2} style={s.secondary}>{[creator?.name?.split(' ')[0], hit.description || hit.subtitle].filter(Boolean).join(' · ')}</Text></View>
-    <View style={s.price}>{hit.metadata?.unlocked ? <Feather name="check" size={15} color={colors.blue} /> : price ? <><Image source={require('../../assets/profile-coin.png')} style={s.coin} /><Text style={s.priceText}>{price.toLocaleString()}</Text></> : world && hit.metadata?.subscriptionPriceCents ? <Text style={s.priceText}>${(hit.metadata.subscriptionPriceCents / 100).toFixed(2)}/mo</Text> : <Feather name="chevron-right" size={16} color={colors.faint} />}</View>
+    <View style={s.price}>{hit.metadata?.unlocked ? <Feather name="check" size={15} color={colors.blue} /> : price ? <><Image source={COIN_IMAGE} style={s.coin} /><Text style={s.priceText}>{price.toLocaleString()}</Text></> : world && hit.metadata?.subscriptionPriceCents ? <Text style={s.priceText}>${(hit.metadata.subscriptionPriceCents / 100).toFixed(2)}/mo</Text> : <Feather name="chevron-right" size={16} color={colors.faint} />}</View>
   </Pressable>;
 }
 function SeenTile({ hit, onOpen, active, grid }: { hit: SearchHit; onOpen: () => void; active: boolean; grid: boolean }) {
@@ -103,7 +104,8 @@ function SearchWallPost({ hit, session, onOpen, onRemove }: { hit: SearchHit; se
 
 export function SearchScreen({ session, onClose, returnLabel = 'Discover' }: { session: Session; onClose: () => void; returnLabel?: string }) {
   const insets = useSafeAreaInsets();
-  const [draft, setDraft] = useState(''), [query, setQuery] = useState(''), [type, setType] = useState<SearchType>('all');
+  const defaultType: SearchType = returnLabel === 'Seen' ? 'seens' : returnLabel === 'Wall' ? 'wall_notes' : 'all';
+  const [draft, setDraft] = useState(''), [query, setQuery] = useState(''), [type, setType] = useState<SearchType>(defaultType);
   const [defaults, setDefaults] = useState<SearchDefaults>({}), [results, setResults] = useState<SearchResults | null>(null);
   const [loading, setLoading] = useState(true), [error, setError] = useState(''), [retry, setRetry] = useState(0), [moreError, setMoreError] = useState('');
   const [selected, setSelected] = useState<Seen | null>(null), [more, setMore] = useState(false), [removed, setRemoved] = useState<Set<string>>(new Set());
@@ -134,7 +136,7 @@ export function SearchScreen({ session, onClose, returnLabel = 'Discover' }: { s
     return () => { version.current++; };
   }, [query, type, retry]);
   useEffect(() => { if (selected || profile || note || official) return; const listener = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true; }); return () => listener.remove(); }, [onClose, selected, profile, note, official]);
-  const searchFor = (value: string, selectedType: SearchType = 'all') => { const normalized = normalizeSearch(value); setDraft(normalized); setQuery(normalized); setType(searchTabsFor(returnLabel).some(([key]) => key === selectedType) ? selectedType : 'all'); Keyboard.dismiss(); };
+  const searchFor = (value: string, selectedType: SearchType = defaultType) => { const normalized = normalizeSearch(value); setDraft(normalized); setQuery(normalized); setType(searchTabsFor(returnLabel).some(([key]) => key === selectedType) ? selectedType : defaultType); Keyboard.dismiss(); };
   const open = async (hit: SearchHit) => {
     Keyboard.dismiss();
     if (hit.type === 'official' || hit.metadata?.username === 'seen') { setOfficial(true); return; }
@@ -151,7 +153,8 @@ export function SearchScreen({ session, onClose, returnLabel = 'Discover' }: { s
     catch (cause) { if (current === version.current) setMoreError(cause instanceof Error ? cause.message : 'Could not load more.'); }
     finally { if (current === version.current) { moreLock.current = false; setMore(false); } }
   };
-  const people = searchSection(results, type, 'people'), seens = searchSection(results, type, 'seens'), worlds = searchSection(results, type, 'worlds'), wall = searchSection(results, type, 'wall_notes');
+  const sectionFor = (section: SearchType) => type === 'all' || type === section ? searchSection(results, type, section) : null;
+  const people = sectionFor('people'), seens = sectionFor('seens'), worlds = sectionFor('worlds'), wall = sectionFor('wall_notes');
   const paidSeens = (seens?.items || []).filter(isPaidSeen), freeSeens = (seens?.items || []).filter(hit => !isPaidSeen(hit));
   const wallItems = (wall?.items || []).filter(hit => !removed.has(hit.id) && !removed.has(`author:${hit.metadata?.author?.id}`));
   const prototypeLayout = returnLabel === 'Discover';
@@ -159,22 +162,35 @@ export function SearchScreen({ session, onClose, returnLabel = 'Discover' }: { s
   const preview = type === 'all';
   const sectionHeading = (title: string, target?: SearchType) => <View style={s.sectionHeader}><Text style={s.heading}>{title}</Text>{preview && target ? <Pressable accessibilityRole="button" accessibilityLabel={`See all ${title}`} onPress={() => { setType(target); Keyboard.dismiss(); }} hitSlop={8}><Text style={s.seeAll}>See all ›</Text></Pressable> : null}</View>;
   const totalItems = (people?.items?.length || 0) + (seens?.items?.length || 0) + (returnLabel !== 'Discover' ? worlds?.items?.length || 0 : 0) + wallItems.length;
+  const peopleResults = people?.items?.length ? <>{sectionHeading('People', 'people')}{people.items.slice(0, preview ? 4 : undefined).map(hit => <PersonRow key={hit.id} hit={hit} onOpen={() => void open(hit)} />)}</> : null;
+  const paidResults = paidSeens.length ? <>{sectionHeading('Paid Seens')}{paidSeens.map(hit => <PaidRow key={hit.id} hit={hit} onOpen={() => void open(hit)} />)}</> : null;
+  const seenResults = freeSeens.length ? <>{sectionHeading('Seen', 'seens')}<SeenResults items={freeSeens} preview={preview} suspended={Boolean(selected)} onOpen={hit => void open(hit)} /></> : null;
+  const wallResults = wallItems.length ? <>{sectionHeading('Wall', 'wall_notes')}{wallItems.slice(0, preview ? 2 : undefined).map(hit => <SearchWallPost key={hit.id} hit={hit} session={session} onOpen={hit => void open(hit)} onRemove={(id, authorId) => setRemoved(old => new Set([...old, id, ...(authorId ? [`author:${authorId}`] : [])]))} />)}</> : null;
+  const worldResults = !prototypeLayout && worlds?.items?.length ? <>{sectionHeading('Worlds', 'worlds')}{worlds.items.map(hit => <PaidRow key={hit.id} hit={hit} world onOpen={() => void open(hit)} />)}</> : null;
   if (official) return <OfficialSeenScreen onClose={() => setOfficial(false)} />;
   if (profile) return <PublicProfileScreen person={profile} session={session} onClose={() => setProfile(null)} />;
   if (note) return <SearchNoteScreen hit={note} session={session} onClose={() => setNote(null)} />;
   return <View style={[s.safe, { paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]}>
-    <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={s.page}><View style={s.header}><Pressable accessibilityRole="button" accessibilityLabel={`Back to ${returnLabel}`} onPress={onClose} style={s.back}><Feather name="chevron-left" size={24} color={colors.text} /></Pressable><View style={s.field}><TextInput ref={input} autoFocus accessibilityLabel="Search people, Seens and Wall" placeholder="People, Seens, Wall" placeholderTextColor={colors.faint} value={draft} onChangeText={value => { setDraft(value); if (!value) setType('all'); }} maxLength={100} returnKeyType="search" autoCorrect={false} autoCapitalize="none" onSubmitEditing={() => searchFor(draft, type)} style={s.input} />{draft ? <Pressable accessibilityLabel="Clear search" hitSlop={10} onPress={() => { searchFor(''); input.current?.focus(); }}><Feather name="x" color={colors.muted} size={16} /></Pressable> : null}</View></View>
+    <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={s.page}><View style={s.header}><Pressable accessibilityRole="button" accessibilityLabel={`Back to ${returnLabel}`} onPress={onClose} style={s.back}><Feather name="chevron-left" size={24} color={colors.text} /></Pressable><View style={s.field}><TextInput ref={input} autoFocus accessibilityLabel="Search people, Seens and Wall" placeholder="People, Seens, Wall" placeholderTextColor={colors.faint} value={draft} onChangeText={value => { setDraft(value); if (!value) setType(defaultType); }} maxLength={100} returnKeyType="search" autoCorrect={false} autoCapitalize="none" onSubmitEditing={() => searchFor(draft, type)} style={s.input} />{draft ? <Pressable accessibilityLabel="Clear search" hitSlop={10} onPress={() => { searchFor(''); input.current?.focus(); }}><Feather name="x" color={colors.muted} size={16} /></Pressable> : null}</View></View>
     {query ? <View style={s.tabsWrap}><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs}>{visibleTabs.map(([key, label]) => <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: key === type }} onPress={() => { setType(key); Keyboard.dismiss(); }} style={[s.tab, key === type && s.activeTab]}><Text style={[s.tabText, key === type && s.activeTabText]}>{label}</Text></Pressable>)}</ScrollView></View> : null}
     <View style={s.content}>
       {loading ? <ActivityIndicator color={colors.blue} style={s.loader} /> : error ? <View style={s.notice}><Text style={s.muted}>{error}</Text><Pressable onPress={() => setRetry(value => value + 1)}><Text style={s.link}>Try again</Text></Pressable></View> : !query ? <>
+        {defaultType === 'seens' ? <>{sectionHeading('Seen')}<SeenResults items={defaults.sections?.seens?.items || []} preview suspended={Boolean(selected)} onOpen={hit => void open(hit)} />{!defaults.sections?.seens?.items.length ? <Text style={s.muted}>Seens will appear here as they are published.</Text> : null}</> : null}
+        {defaultType === 'wall_notes' ? <>{sectionHeading('Wall notes')}{(defaults.sections?.wall_notes?.items || []).map(hit => <SearchWallPost key={hit.id} hit={hit} session={session} onOpen={hit => void open(hit)} onRemove={(id, authorId) => setDefaults(current => ({ ...current, sections: { ...current.sections, wall_notes: { ...current.sections?.wall_notes, items: (current.sections?.wall_notes?.items || []).filter(item => item.id !== id && (!authorId || item.metadata?.author?.id !== authorId)) } } }))} />)}{!defaults.sections?.wall_notes?.items.length ? <Text style={s.muted}>Wall notes will appear here as they are posted.</Text> : null}</> : null}
         <Text style={s.defaultLabel}>PEOPLE</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.stripBleed} contentContainerStyle={s.defaultPeople}>{defaults.sections?.people?.items.map(person => <Pressable accessibilityRole="button" accessibilityLabel={`Open ${person.title}`} key={person.id} onPress={() => void open(person)} style={s.defaultPerson}><SearchPersonAvatar hit={person} size={64} showIdentity /></Pressable>)}</ScrollView>
         {!defaults.sections?.people?.items.length ? <Text style={s.muted}>People will appear here as they join.</Text> : null}<Text style={s.defaultLabel}>TRENDING</Text><View style={s.chips}>{defaults.trending?.map(trend => <Pressable key={trend.label} style={s.trendChip} onPress={() => searchFor(trend.label)}><Text style={s.trendText}>{trend.label}</Text></Pressable>)}</View><Text style={s.defaultLabel}>RECENT</Text><View style={s.recents}>{defaults.recent?.map((item, index) => <Pressable key={item.id} onPress={() => searchFor(item.query, item.selectedType)}><Text style={s.muted}>{index ? ' · ' : ''}{item.query}</Text></Pressable>)}</View>{!defaults.recent?.length ? <Text style={s.muted}>Your searches will appear here.</Text> : null}
       </> : <>
-        {people?.items?.length ? <>{sectionHeading('People', 'people')}{people.items.slice(0, preview ? 4 : undefined).map(hit => <PersonRow key={hit.id} hit={hit} onOpen={() => void open(hit)} />)}</> : null}
-        {paidSeens.length ? <>{sectionHeading('Paid Seens')}{paidSeens.map(hit => <PaidRow key={hit.id} hit={hit} onOpen={() => void open(hit)} />)}</> : null}
-        {freeSeens.length ? <>{sectionHeading('Seen', 'seens')}<SeenResults items={freeSeens} preview={preview} suspended={Boolean(selected)} onOpen={hit => void open(hit)} /></> : null}
-        {wallItems.length ? <>{sectionHeading('Wall', 'wall_notes')}{wallItems.slice(0, preview ? 2 : undefined).map(hit => <SearchWallPost key={hit.id} hit={hit} session={session} onOpen={hit => void open(hit)} onRemove={(id, authorId) => setRemoved(old => new Set([...old, id, ...(authorId ? [`author:${authorId}`] : [])]))} />)}</> : null}
-        {!prototypeLayout && worlds?.items?.length ? <>{sectionHeading('Worlds', 'worlds')}{worlds.items.map(hit => <PaidRow key={hit.id} hit={hit} world onOpen={() => void open(hit)} />)}</> : null}
+        {returnLabel === 'Wall' ? wallResults : null}
+        {returnLabel === 'Seen' ? <>{paidResults}{seenResults}</> : null}
+        {peopleResults}
+        {returnLabel !== 'Seen' ? <>{paidResults}{seenResults}</> : null}
+        {returnLabel !== 'Wall' ? wallResults : null}
+        {worldResults}
+
+
+
+
+
         {!totalItems ? <View style={s.notice}><Feather name="eye" size={34} color={colors.faint} /><Text style={s.emptyTitle}>No results for “{query}”</Text><Text style={s.muted}>Try a different name or category.</Text>{type !== 'all' ? <Pressable onPress={() => setType('all')}><Text style={s.link}>Search all</Text></Pressable> : null}</View> : null}
       </>}
       {moreError ? <Text style={s.muted}>{moreError}</Text> : null}{results?.nextCursor && !loading ? <Pressable disabled={more} style={s.notice} onPress={() => void loadMore()}>{more ? <ActivityIndicator color={colors.blue} /> : <Text style={s.link}>{moreError ? 'Try again' : 'Load more'}</Text>}</Pressable> : null}

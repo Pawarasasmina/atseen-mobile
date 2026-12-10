@@ -102,13 +102,13 @@ async function request<T>(path: string, options: RequestInit = {}, explicitAcces
   let body: any;
   try {
     const result = await withRequestTimeout(async signal => {
-      const response = await monitoredRequest(path, () => path === '/profile/me/avatar' && options.body instanceof FormData ? import('./avatarFileUpload').then(module => module.uploadAvatarFile(`${API_BASE_URL}${path}`, options, accessToken)) : nativeStoryUpload ? import('./storyFileUpload').then(module => module.uploadStoryFile(`${API_BASE_URL}${path}`, options, accessToken)) : onUploadProgress ? uploadResponse(`${API_BASE_URL}${path}`, options, accessToken, onUploadProgress) : fetch(`${API_BASE_URL}${path}`, { ...options, signal, credentials: 'include', headers: headersFor(options, accessToken) }));
+      const response = await monitoredRequest(path, () => path.endsWith('/world-management/cover') && options.body instanceof FormData ? import('./worldCoverFileUpload').then(module => module.uploadWorldCoverFile(`${API_BASE_URL}${path}`, { ...options, signal }, accessToken)) : path === '/profile/me/avatar' && options.body instanceof FormData ? import('./avatarFileUpload').then(module => module.uploadAvatarFile(`${API_BASE_URL}${path}`, options, accessToken)) : nativeStoryUpload ? import('./storyFileUpload').then(module => module.uploadStoryFile(`${API_BASE_URL}${path}`, options, accessToken)) : onUploadProgress ? uploadResponse(`${API_BASE_URL}${path}`, options, accessToken, onUploadProgress) : fetch(`${API_BASE_URL}${path}`, { ...options, signal, credentials: 'include', headers: headersFor(options, accessToken) }));
       return { response, body: await response.json().catch(() => ({})) };
     }, options.body instanceof FormData ? 120000 : 20000, options.signal);
     response = result.response; body = result.body;
   } catch (cause) {
     if (cause instanceof RequestTimeoutError) throw cause;
-    if (['STORY_UPLOAD_FILE', 'AVATAR_UPLOAD_FILE'].includes((cause as { code?: string })?.code || '')) throw cause;
+    if (['STORY_UPLOAD_FILE', 'AVATAR_UPLOAD_FILE', 'WORLD_COVER_UPLOAD_FILE', 'WORLD_COVER_UPLOAD_NETWORK'].includes((cause as { code?: string })?.code || '')) throw cause;
     throw new Error('Could not connect. Check your internet connection and try again.');
   }
   if (!response.ok) {
@@ -348,7 +348,7 @@ export const api = {
   updateWorldPrice: (id: string, monthlyStars: number) => request<{ publication: ExperiencePublication; management: WorldManagement; pricing?: WorldPricing }>(`/publications/mine/${encodeURIComponent(id)}/world-pricing`, { method: 'PATCH', body: JSON.stringify({ monthlyStars }) }),
   includeWorldSeen: (id: string, seenId: string) => request<{ publication: ExperiencePublication; management: WorldManagement }>(`/publications/mine/${encodeURIComponent(id)}/world-management/experiences/${encodeURIComponent(seenId)}`, { method: 'POST' }),
   removeWorldSeen: (id: string, seenId: string) => request<{ publication: ExperiencePublication; management: WorldManagement }>(`/publications/mine/${encodeURIComponent(id)}/world-management/experiences/${encodeURIComponent(seenId)}`, { method: 'DELETE' }),
-  uploadWorldCover: (id: string, file: PickedUpload, statusVersion: number) => request<{ publication: ExperiencePublication; management?: WorldManagement }>(`/publications/mine/${encodeURIComponent(id)}/world-management/cover`, { method: 'POST', body: uploadForm(file, { statusVersion }) }),
+  uploadWorldCover: (id: string, file: PickedUpload, statusVersion: number, crop?: import('../utils/worldCoverCrop').CoverCrop, trim?: import('../utils/videoCoverTrim').CoverTrim) => request<{ publication: ExperiencePublication; management?: WorldManagement }>(`/publications/mine/${encodeURIComponent(id)}/world-management/cover`, { method: 'POST', body: uploadForm(file, { statusVersion, ...(crop ? { coverCrop: JSON.stringify(crop) } : {}), ...(trim ? { coverTrim: JSON.stringify(trim) } : {}) }) }),
   removeWorldCover: (id: string) => request<{ publication: ExperiencePublication; management: WorldManagement }>(`/publications/mine/${encodeURIComponent(id)}/world-management/cover`, { method: 'DELETE' }),
   uploadWorldWelcomeVoice: (id: string, file: PickedUpload) => request<{ publication: ExperiencePublication; management: WorldManagement }>(`/publications/mine/${encodeURIComponent(id)}/world-management/welcome-voice`, { method: 'POST', body: uploadForm(file, {}, 'file') }),
   removeWorldWelcomeVoice: (id: string) => request<{ publication: ExperiencePublication; management: WorldManagement }>(`/publications/mine/${encodeURIComponent(id)}/world-management/welcome-voice`, { method: 'DELETE' }),

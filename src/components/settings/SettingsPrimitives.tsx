@@ -33,7 +33,7 @@ export const settingsStyles = StyleSheet.create({
 
 export function SettingsRow({ title, detail, onPress, disabled, trailing }: { title: string; detail?: ReactNode; onPress: () => void; disabled?: boolean; trailing?: ReactNode }) {
   return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [settingsStyles.row, pressed && { opacity: 0.65 }]}>
-    <View style={settingsStyles.copy}><Text style={settingsStyles.rowTitle}>{title}</Text>{detail ? <Text style={settingsStyles.detail}>{detail}</Text> : null}</View>
+    <View style={settingsStyles.copy}><Text style={settingsStyles.rowTitle}>{title}</Text>{detail !== undefined && detail !== null ? typeof detail === 'string' || typeof detail === 'number' ? <Text style={settingsStyles.detail}>{detail}</Text> : <View>{detail}</View> : null}</View>
     {trailing || <Feather name="chevron-right" size={17} color="#62676F" />}
   </Pressable>;
 }

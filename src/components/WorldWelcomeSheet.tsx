@@ -1,3 +1,4 @@
+import { MinimalWorldIcon } from './MinimalWorldIcon';
 import { useEffect } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
@@ -9,12 +10,7 @@ import { resolveMediaUrl } from '../services/api';
 import type { WorldMembership, WorldPublication } from '../services/worldTypes';
 
 export type WorldEntryTarget = 'world' | 'circles' | 'seens' | 'stories';
-export function WorldPlanet({ size = 62 }: { size?: number }) {
-  return <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-    <LinearGradient colors={['#D6EAFF', '#8EC5FA', '#376BA2']} start={{ x: .2, y: 0 }} end={{ x: .85, y: 1 }} style={{ width: size * .62, height: size * .62, borderRadius: size, shadowColor: '#9CCBFF', shadowRadius: 18, shadowOpacity: .45 }} />
-    <View style={{ position: 'absolute', width: size, height: size * .19, borderRadius: size, borderWidth: .8, borderColor: '#97C6F0', transform: [{ rotate: '-17deg' }] }} />
-  </View>;
-}
+export function WorldPlanet({ size = 62 }: { size?: number }) { return <MinimalWorldIcon size={size} />; }
 function WelcomeVoice({ world, first }: { world: WorldPublication; first: string }) {
   const voice = world.worldWelcomeVoiceMedia;
   const player = useAudioPlayer(resolveMediaUrl(voice?.secureUrl || voice?.url || ''));

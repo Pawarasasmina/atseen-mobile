@@ -1,3 +1,4 @@
+import { COIN_IMAGE } from '../CoinIcon';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
@@ -16,7 +17,7 @@ const copy = {
   seen: ['A Paid Seen — create once, keep earning', 'Share something worth keeping. People unlock it once and keep access to every chapter.', 'Create a Paid Seen'],
   gift: ['Gifts — support from your fans', 'People can support your work with gifts. Share your gift link so they can find you.', 'Copy gift link'],
 };
-function Coin({ size = 12 }: { size?: number }) { return <Image source={require('../../../assets/profile-coin.png')} style={{ width: size, height: size }} />; }
+function Coin({ size = 12 }: { size?: number }) { return <Image source={COIN_IMAGE} style={{ width: size, height: size }} />; }
 export function EarningsCalculator({ recurring = true, rate }: { recurring?: boolean; rate?: number }) {
   const [price, setPrice] = useState(recurring ? 490 : 190), [people, setPeople] = useState(25), [railWidth, setRailWidth] = useState(1);
   const amount = earningsProjection(price, people, rate);

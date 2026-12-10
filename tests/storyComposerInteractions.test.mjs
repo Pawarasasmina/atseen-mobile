@@ -144,3 +144,101 @@ test('text-only drafts, background changes and failed upload retry retain the ed
     assert.equal(attempts[1][4].audience, 'close_circle');
   } finally { api.createStory = createBefore; if (renderer) await act(async () => renderer.unmount()); }
 });
+
+
+test('front camera capture waits for its own preview, rejects stale readiness and prevents double capture', async () => {
+  const previousCamera = modules['expo-camera'];
+  let captures = 0, resolveCapture, renderer;
+  modules['expo-camera'] = {
+    useCameraPermissions: () => [{ granted: true }, async () => ({ granted: true })],
+    CameraView: React.forwardRef((props, ref) => {
+      React.useImperativeHandle(ref, () => ({ takePictureAsync: () => { captures++; return new Promise(resolve => { resolveCapture = resolve; }); } }));
+      return React.createElement('CameraView', props);
+    }),
+  };
+  const camera = () => renderer.root.findByType('CameraView');
+  const control = label => renderer.root.findAll(node => node.type === 'Pressable' && node.props.accessibilityLabel === label)[0];
+  const { StoryComposer: CameraComposer } = compile('../src/components/StoryComposer.tsx', 'camera composer');
+  const shutter = () => control('Take story photo. Hold to record video');
+  try {
+    await act(async () => { renderer = TestRenderer.create(React.createElement(CameraComposer, { accessToken: 'owner', onBack() {}, onDone() {} })); });
+    assert.equal(shutter().props.disabled, true);
+    await act(async () => camera().props.onCameraReady());
+    const oldReady = camera().props.onCameraReady;
+    await act(async () => control('Switch camera').props.onPress());
+    assert.equal(camera().props.facing, 'front');
+    assert.equal(shutter().props.disabled, true);
+    await act(async () => oldReady());
+    assert.equal(shutter().props.disabled, true, 'old back camera must not enable front capture');
+    await act(async () => camera().props.onCameraReady());
+    assert.equal(shutter().props.disabled, false);
+    const press = shutter().props.onPress;
+    await act(async () => { press(); press(); });
+    assert.equal(captures, 1);
+    await act(async () => resolveCapture({ uri: 'file:///selfie.jpg' }));
+    assert.equal(renderer.root.findAllByType('CameraView').length, 0);
+    assert.ok(control('Retake photo'));
+    await act(async () => control('Retake photo').props.onPress());
+    assert.equal(shutter().props.disabled, true);
+    await act(async () => camera().props.onCameraReady());
+    assert.equal(shutter().props.disabled, false);
+  } finally { if (renderer) await act(async () => renderer.unmount()); modules['expo-camera'] = previousCamera; }
+});
+
+test('backgrounding during capture discards its result and waits for the resumed camera', async () => {
+  const previousCamera = modules['expo-camera'], previousAppState = native.AppState;
+  let appStateChanged, resolveCapture, renderer;
+  native.AppState = { currentState: 'active', addEventListener: (_, callback) => { appStateChanged = callback; return { remove() {} }; } };
+  modules['expo-camera'] = {
+    useCameraPermissions: () => [{ granted: true }, async () => ({ granted: true })],
+    CameraView: React.forwardRef((props, ref) => {
+      React.useImperativeHandle(ref, () => ({ takePictureAsync: () => new Promise(resolve => { resolveCapture = resolve; }) }));
+      return React.createElement('CameraView', props);
+    }),
+  };
+  const { StoryComposer: CameraComposer } = compile('../src/components/StoryComposer.tsx', 'camera composer');
+  const shutter = () => renderer.root.findAll(node => node.type === 'Pressable' && node.props.accessibilityLabel === 'Take story photo. Hold to record video')[0];
+  try {
+    await act(async () => { renderer = TestRenderer.create(React.createElement(CameraComposer, { accessToken: 'owner', onBack() {}, onDone() {} })); });
+    await act(async () => renderer.root.findByType('CameraView').props.onCameraReady());
+    await act(async () => shutter().props.onPress());
+    await act(async () => appStateChanged('background'));
+    await act(async () => resolveCapture({ uri: 'file:///stale.jpg' }));
+    await act(async () => appStateChanged('active'));
+    assert.equal(shutter().props.disabled, true);
+    assert.equal(renderer.root.findAll(node => node.type === 'Image' && node.props.source?.uri === 'file:///stale.jpg').length, 0);
+    await act(async () => renderer.root.findByType('CameraView').props.onCameraReady());
+    assert.equal(shutter().props.disabled, false);
+  } finally { if (renderer) await act(async () => renderer.unmount()); modules['expo-camera'] = previousCamera; native.AppState = previousAppState; }
+});
+
+
+test('a stalled capture releases the shutter and restarts the preview for retry', async context => {
+  const previousCamera = modules['expo-camera'];
+  let renderer, attempts = 0, latePhoto;
+  modules['expo-camera'] = {
+    useCameraPermissions: () => [{ granted: true }, async () => ({ granted: true })],
+    CameraView: React.forwardRef((props, ref) => {
+      React.useImperativeHandle(ref, () => ({ takePictureAsync: () => ++attempts === 1 ? new Promise(resolve => { latePhoto = resolve; }) : Promise.resolve({ uri: 'file:///retry.jpg' }) }));
+      return React.createElement('CameraView', props);
+    }),
+  };
+  const { StoryComposer: CameraComposer } = compile('../src/components/StoryComposer.tsx', 'camera recovery');
+  const shutter = () => renderer.root.findAll(node => node.type === 'Pressable' && node.props.accessibilityLabel === 'Take story photo. Hold to record video')[0];
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    await act(async () => { renderer = TestRenderer.create(React.createElement(CameraComposer, { accessToken: 'owner', onBack() {}, onDone() {} })); });
+    await act(async () => renderer.root.findByType('CameraView').props.onCameraReady());
+    await act(async () => shutter().props.onPress());
+    await act(async () => context.mock.timers.tick(12000));
+    assert.ok(renderer.root.findAllByType('Text').some(node => node.props.children === 'Capture took too long. Please try again.'));
+    assert.equal(shutter().props.disabled, true, 'retry must wait for the replacement preview');
+    await act(async () => latePhoto({ uri: 'file:///late.jpg' }));
+    assert.equal(renderer.root.findAll(node => node.type === 'Image' && node.props.source?.uri === 'file:///late.jpg').length, 0);
+    await act(async () => renderer.root.findByType('CameraView').props.onCameraReady());
+    assert.equal(shutter().props.disabled, false);
+    await act(async () => shutter().props.onPress());
+    assert.equal(attempts, 2);
+    assert.equal(renderer.root.findAllByType('CameraView').length, 0);
+  } finally { if (renderer) await act(async () => renderer.unmount()); modules['expo-camera'] = previousCamera; context.mock.timers.reset(); }
+});

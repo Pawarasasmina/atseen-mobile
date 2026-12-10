@@ -18,7 +18,16 @@ export function ProfileSheet({ title, onClose, children }: { title: string; onCl
 export function SheetRow({ title, detail, onPress, disabled = false }: { title: string; detail?: string; onPress: () => void; disabled?: boolean }) {
   return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={s.row}><View style={s.flex}><Text style={s.rowTitle}>{title}</Text>{detail ? <Text style={s.detail}>{detail}</Text> : null}</View><Text style={s.arrow}>›</Text></Pressable>;
 }
-export function ProfileForm({ kind, profile, dream, onClose, onSaved }: { kind: 'edit' | 'status' | 'dream' | 'direct'; profile: UnifiedProfile['profile']; dream?: Dream | null; onClose: () => void; onSaved: () => void }) {
+import { DirectAccessSettingsScreen } from '../DirectAccessSettingsScreen';
+
+type ProfileFormProps = { kind: 'edit' | 'status' | 'dream' | 'direct'; profile: UnifiedProfile['profile']; dream?: Dream | null; onClose: () => void; onSaved: () => void };
+
+export function ProfileForm(props: ProfileFormProps) {
+  if (props.kind === 'direct') return <DirectAccessSettingsScreen creatorId={String(props.profile.ownerUserId || props.profile.id || props.profile._id || '')} onClose={props.onClose} onSaved={props.onSaved} visible />;
+  return <ProfileFormFields {...props} />;
+}
+
+function ProfileFormFields({ kind, profile, dream, onClose, onSaved }: ProfileFormProps) {
   const [name, setName] = useState(profile.displayName || '');
   const [username, setUsername] = useState(profile.username || '');
   const [bio, setBio] = useState(profile.bio || '');

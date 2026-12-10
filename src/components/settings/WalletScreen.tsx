@@ -1,3 +1,4 @@
+import { COIN_IMAGE } from '../CoinIcon';
 import { WalletReferralCard } from './WalletReferralCard';
 import { WalletMonthlyLimit } from './WalletMonthlyLimit';
 import { WalletTopUpPacks } from './WalletTopUpPacks';
@@ -16,7 +17,7 @@ import { VerificationFlowSheet } from './VerificationFlowSheet';
 import { GrowScreen } from './GrowScreen';
 import type { UnifiedProfile } from '../../types';
 
-function Coins({ value, large = false, green = false }: { value: number; large?: boolean; green?: boolean }) { return <View style={s.coin}><Image source={require('../../../assets/profile-coin.png')} style={{ width: large ? 19 : 13, height: large ? 19 : 13 }} /><Text style={[large ? s.amount : s.value, green && s.green]}>{Number(value).toLocaleString()}</Text></View>; }
+function Coins({ value, large = false, green = false }: { value: number; large?: boolean; green?: boolean }) { return <View style={s.coin}><Image source={COIN_IMAGE} style={{ width: large ? 19 : 13, height: large ? 19 : 13 }} /><Text style={[large ? s.amount : s.value, green && s.green]}>{Number(value).toLocaleString()}</Text></View>; }
 function Button({ title, onPress, disabled, secondary = false }: { title: string; onPress: () => void; disabled?: boolean; secondary?: boolean }) { return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[s.button, secondary && s.secondary, disabled && s.disabled]}><Text style={[s.buttonText, secondary && { color: '#FFF' }]}>{title}</Text></Pressable>; }
 export function WalletScreen({ profile, onClose, onSaved, openWeb }: { profile: UnifiedProfile['profile']; onClose: () => void; onSaved: () => void; openWeb: (path: string) => void }) {
   const walletResource = useSettingsResource(api.getWallet), ledger = useSettingsResource(api.getWalletLedger);

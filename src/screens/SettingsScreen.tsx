@@ -1,4 +1,6 @@
 import { WalletScreen } from '../components/settings/WalletScreen';
+import { CoinAmount } from '../components/CoinAmount';
+import { LogoutConfirmSheet } from '../components/settings/LogoutConfirmSheet';
 import { NotificationSettingsSheet } from '../components/settings/NotificationSettingsSheet';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Alert, AppState, Modal, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
@@ -41,6 +43,7 @@ const getMuted = () => api.getSettingsAccounts('muted');
 export function SettingsScreen({ creatorPreview, onCreatorPreviewChange, profile, onClose, onSaved, onLogout, openWeb }: { creatorPreview: boolean; onCreatorPreviewChange: (enabled: boolean) => void; profile: UnifiedProfile['profile']; onClose: () => void; onSaved: () => void; onLogout: () => Promise<void>; openWeb: (path: string) => void }) {
   const [panel, setPanel] = useState<Panel>(null);
   const [walletOpen, setWalletOpen] = useState(false);
+  const [logoutOpen, setLogoutOpen] = useState(false);
   const [subscriptionsOpen, setSubscriptionsOpen] = useState(false);
   const [blockedOpen, setBlockedOpen] = useState(false);
   const [mutedOpen, setMutedOpen] = useState(false);
@@ -102,7 +105,7 @@ export function SettingsScreen({ creatorPreview, onCreatorPreviewChange, profile
       setPrivacyNotice({ text: privacyToggleNotice(key, result.privacySettings[key] !== false) });
     }
   });
-  const logout = () => Alert.alert('Log out?', 'You can sign in again at any time.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Log out', onPress: () => void run(async () => { try { await api.logout(); } finally { await onLogout(); } }) }]);
+  const logout = () => setLogoutOpen(true);
   const changed = () => { onSaved(); void reload(); };
   const actions = { busy, run, onSaved: changed, openWeb: openSettingsLink };
   const preferences = privacy.data?.privacySettings || {};
@@ -163,7 +166,7 @@ export function SettingsScreen({ creatorPreview, onCreatorPreviewChange, profile
         <Row title="Content preferences" detail="Topics, people, what you see" disabled={busy} onPress={() => setPanel('content')} />
         <Row title="Account preferences" detail="Time zone and password" disabled={busy || !account.data || Boolean(account.error)} onPress={() => setPanel('preferences')} />
         <Section title="Payments" />
-        <Row title="Wallet" detail={status(wallet, wallet.data?.wallet.balance === undefined ? 'Balance unavailable' : `🪙 ${wallet.data.wallet.balance.toLocaleString()}`)} disabled={busy} onPress={() => setWalletOpen(true)} />
+        <Row title="Wallet" detail={!wallet.error && wallet.data?.wallet.balance !== undefined ? <CoinAmount value={wallet.data.wallet.balance} color="rgba(255,255,255,.4)" size={12} /> : status(wallet, 'Balance unavailable')} disabled={busy} onPress={() => setWalletOpen(true)} />
         <Row title="Payment methods" detail={paymentMethodsUnavailable} disabled={busy} onPress={() => { setError(''); setNotice(''); setPaymentMethodsNotice(value => value + 1); }} />
         <Row title="Subscriptions" detail={status(memberships, subscriptionSummary(memberships.data?.items || []))} disabled={busy} onPress={() => setSubscriptionsOpen(true)} />
         <Section title="Privacy & safety" />
@@ -192,6 +195,7 @@ export function SettingsScreen({ creatorPreview, onCreatorPreviewChange, profile
     </ScrollView>
     {error || notice || paymentMethodsNotice ? <View pointerEvents="none" style={{ position: 'absolute', bottom: 24, left: 20, right: 20, padding: 14, backgroundColor: '#20262E', borderWidth: 1, borderColor: '#38424F', borderRadius: 14 }}><Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={error ? s.danger : s.blue}>{error || notice || paymentMethodsUnavailable}</Text></View> : null}
     {privacyNotice && !error ? <View pointerEvents="none" style={{ position: 'absolute', top: 64, alignSelf: 'center', maxWidth: '90%', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 24, backgroundColor: '#181D25', borderWidth: 1, borderColor: 'rgba(255,255,255,.08)' }}><Text accessibilityLiveRegion="polite" accessibilityRole="alert" style={{ color: '#FFF', fontSize: 12, fontWeight: '600', textAlign: 'center' }}>{privacyNotice.text}</Text></View> : null}
+    {logoutOpen ? <LogoutConfirmSheet onClose={() => setLogoutOpen(false)} onConfirm={onLogout} /> : null}
     {walletOpen ? <WalletScreen profile={profile} onClose={() => { setWalletOpen(false); void wallet.reload(); }} onSaved={changed} openWeb={openWeb} /> : null}
     {subscriptionsOpen ? <SubscriptionsSheet onClose={() => { setSubscriptionsOpen(false); void memberships.reload(); }} onSaved={changed} onWallet={() => { setSubscriptionsOpen(false); setWalletOpen(true); }} /> : null}
     {blockedOpen ? <BlockedUsersSheet onClose={() => { setBlockedOpen(false); void blocked.reload(); }} onChanged={data => { blocked.setData(data); onSaved(); }} /> : null}

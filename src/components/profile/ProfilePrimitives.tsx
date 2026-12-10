@@ -1,3 +1,5 @@
+import { MinimalWorldIcon } from '../MinimalWorldIcon';
+import { COIN_IMAGE } from '../CoinIcon';
 ﻿import { useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Feather, Ionicons } from '@expo/vector-icons';
@@ -13,7 +15,7 @@ import { profileCoverMedia } from '../../utils/profileCover';
 export const recordId = (item: { id?: string; _id?: string }) => String(item.id || item._id || '');
 export const coverUrl = (item: { coverMedia?: SeenMedia; introMedia?: SeenMedia }) => item.coverMedia?.secureUrl || item.coverMedia?.url || item.introMedia?.secureUrl || item.introMedia?.url || '';
 function CoinIcon({ size = 9 }: { size?: number }) {
-  return <Image accessible={false} source={require('../../../assets/profile-coin.png')} resizeMode="contain" style={{ width: size, height: size }} />;
+  return <Image accessible={false} source={COIN_IMAGE} resizeMode="contain" style={{ width: size, height: size }} />;
 }
 export function ProfileImage({ uri, style, contain = false }: { uri?: string; style?: StyleProp<ViewStyle>; contain?: boolean }) {
   const [failed, setFailed] = useState(false);
@@ -55,13 +57,13 @@ export function ContentTile({ item, series, label, count, onPress, width, overla
 
 export function WorldPreview({ world, capacity, residents, price, onPress }: { world: ExperiencePublication; capacity?: number | null; residents?: number; price?: number | null; onPress: () => void }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={`Open world ${world.title}`} onPress={onPress} style={s.ownerWorld}>
-    <View style={s.ownerPlanet}><LinearGradient colors={['#D6EAFF', '#79B1EB', '#315785']} style={s.ownerPlanetBall} /><View style={s.ownerPlanetRing} /></View>
+    <View style={s.ownerPlanet}><MinimalWorldIcon size={38} /></View>
     <View style={{ flex: 1, minWidth: 0 }}><Text style={s.ownerWorldTitle}>Your World</Text><Text numberOfLines={1} style={s.ownerWorldName}>{world.title}</Text><View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 5 }}><Text style={s.worldMeta}>{residents !== undefined ? `${compact(residents)} members` : 'Members unavailable'}{world.pricing?.mode === 'FREE' ? ' · Free' : price != null ? ' · ' : ''}</Text>{world.pricing?.mode !== 'FREE' && price != null ? <><CoinIcon size={9} /><Text style={s.worldMeta}>{compact(price)} a month</Text></> : null}</View>{capacity != null ? <Text style={s.worldMeta}>{capacity.toLocaleString()} seats</Text> : null}</View><Feather name="chevron-right" size={12} color={colors.faint} />
   </Pressable>;
 }
 
 export function WorldCreationEntry({ onPress }: { onPress: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel="Open your World" onPress={onPress} style={[s.ownerWorld, { marginBottom: 0 }]}><View style={s.ownerPlanet}><LinearGradient colors={['#D6EAFF', '#79B1EB', '#315785']} style={s.ownerPlanetBall} /><View style={s.ownerPlanetRing} /></View><View style={{ flex: 1 }}><Text style={s.ownerWorldTitle}>Open your World</Text><Text style={[s.worldMeta, { textAlign: 'left', marginTop: 3 }]}>A monthly income from your closest fans</Text></View><Feather name="chevron-right" size={12} color={colors.faint} /></Pressable>;
+  return <Pressable accessibilityRole="button" accessibilityLabel="Open your World" onPress={onPress} style={[s.ownerWorld, { marginBottom: 0 }]}><View style={s.ownerPlanet}><MinimalWorldIcon size={38} /></View><View style={{ flex: 1 }}><Text style={s.ownerWorldTitle}>Open your World</Text><Text style={[s.worldMeta, { textAlign: 'left', marginTop: 3 }]}>A monthly income from your closest fans</Text></View><Feather name="chevron-right" size={12} color={colors.faint} /></Pressable>;
 }
 const s = StyleSheet.create({
   paidStrip: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 25, backgroundColor: colors.blue, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 }, paidText: { fontSize: 9, fontWeight: '800', color: '#09111A', letterSpacing: .5 }, ownerWorld: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 15, borderWidth: 1, borderColor: '#2B3947', backgroundColor: '#121619', borderRadius: 18, padding: 14 }, ownerPlanet: { width: 38, height: 44, alignItems: 'center', justifyContent: 'center' }, ownerPlanetBall: { width: 28, height: 28, borderRadius: 14 }, ownerPlanetRing: { position: 'absolute', width: 43, height: 8, borderRadius: 24, borderWidth: 1, borderColor: '#7999BD', transform: [{ rotate: '-15deg' }] }, ownerWorldTitle: { color: colors.text, fontSize: 13, fontWeight: '700' }, ownerWorldName: { color: colors.muted, fontSize: 12, marginTop: 5 },
