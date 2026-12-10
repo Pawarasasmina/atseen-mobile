@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
+const timeout = ts.transpileModule(await readFile(new URL('../src/utils/requestTimeout.ts', import.meta.url), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
+const inlineTimeout = source => source.replace("'../utils/requestTimeout'", JSON.stringify(`data:text/javascript;base64,${Buffer.from(timeout).toString('base64')}`));
 const source = await readFile(new URL('../src/services/api.ts', import.meta.url), 'utf8');
-const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
+const compiled = ts.transpileModule(inlineTimeout(source), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
 const { api, setAccessTokenProvider } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 
 test('fan preview reads published covers and the authoritative fan number without creating a follow', async () => {

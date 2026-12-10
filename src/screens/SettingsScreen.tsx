@@ -1,3 +1,4 @@
+import { professionalAccount } from '../utils/professionalAccount';
 import { WalletScreen } from '../components/settings/WalletScreen';
 import { CoinAmount } from '../components/CoinAmount';
 import { LogoutConfirmSheet } from '../components/settings/LogoutConfirmSheet';
@@ -110,8 +111,8 @@ export function SettingsScreen({ creatorPreview, onCreatorPreviewChange, profile
   const actions = { busy, run, onSaved: changed, openWeb: openSettingsLink };
   const preferences = privacy.data?.privacySettings || {};
   const language = account.data?.preferences?.preferredLanguage || 'en';
-  const accountType = account.data?.account.profileAccountType;
-  const professional = profile.creatorApprovalStatus === 'approved' || (accountType ? accountType !== 'personal' : Boolean(profile.isCreator));
+  const accountType = account.data?.account.profileAccountType || profile.profileAccountType || profile.profileType;
+  const professional = professionalAccount({ ...profile, profileType: accountType, profileAccountType: accountType === 'personal' || accountType === 'creator' || accountType === 'business' ? accountType : undefined });
   const accountName = accountType ? accountType.charAt(0).toUpperCase() + accountType.slice(1) : '';
   const category = account.data?.account.profileCategory;
   const audience = messageAudience(preferences);
