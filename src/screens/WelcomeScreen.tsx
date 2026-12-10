@@ -9,6 +9,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { OnboardingVideo } from '../components/OnboardingVideo';
 import * as SecureStore from 'expo-secure-store';
 import copy from '../../assets/onboarding/copy.json';
+import { api } from '../services/api';
 import { authStorage, type LastUser } from '../services/authStorage';
 import { resolveMediaUrl } from '../services/api';
 import {
@@ -203,7 +204,7 @@ export function WelcomeScreen({ onCreate, onLogin, saving = false, error }: { on
         <View style={s.remembered}><Pressable accessibilityRole="button" disabled={saving} onPress={() => onLogin(lastUser.username || lastUser.email)} style={s.continueAccount}>
           {lastUser.avatar ? <Image source={{ uri: resolveMediaUrl(lastUser.avatar) }} style={s.accountAvatar} /> : <View style={[s.accountAvatar, s.avatarPlaceholder]}><Text style={s.buttonText}>{lastUser.name?.[0] || '@'}</Text></View>}
           <View style={s.accountCopy}><Text numberOfLines={1} style={s.accountName}>{t('welcome.continueAs', { value0: lastUser.name || t('welcome.yourAccount') })}</Text><Text numberOfLines={1} style={s.accountHandle}>{lastUser.username ? `@${lastUser.username}` : lastUser.email}</Text></View>
-        </Pressable><Pressable accessibilityLabel={t('welcome.forgetSuggestedAccount')} style={s.forget} onPress={() => { setLastUser(null); void authStorage.forgetLastUser().catch(() => undefined); }}><Feather name="x" size={16} color="#07101A" /></Pressable></View>
+        </Pressable><Pressable accessibilityLabel={t('welcome.forgetSuggestedAccount')} style={s.forget} onPress={() => { setLastUser(null); void authStorage.readSavedLogin().then(async saved => { await authStorage.forgetLastUser(); if (saved) await api.forgetDeviceLogin(saved.token).catch(() => undefined); }).catch(() => undefined); }}><Feather name="x" size={16} color="#07101A" /></Pressable></View>
         <View style={s.accountLinks}><Pressable disabled={saving} onPress={onCreate}><Text style={s.accountCreate}>{t('welcome.createNewAccount')}</Text></Pressable><Pressable disabled={saving} onPress={() => onLogin()}><Text style={s.loginText}>{t('welcome.logInAnotherAccount')}</Text></Pressable></View>
       </> : <>
         <Pressable disabled={saving} accessibilityRole="button" onPress={onCreate} style={({ pressed }) => [s.button, pressed && s.pressed, saving && { opacity: .5 }]}><Text style={s.buttonText}>{t(saving ? 'welcome.starting' : 'onboarding.getStarted')}</Text></Pressable>

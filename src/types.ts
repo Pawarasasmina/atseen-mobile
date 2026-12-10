@@ -1,8 +1,12 @@
 export type User = {
+  onboarding?: { status?: string; currentStep?: string }; 
+  twoFactorEnabled?: boolean;
   signalOccurredAt?: string | null;
   mutual?: boolean;
   memberBadgeContextCreatorId?: string | null;
   memberBadges?: { worldId: string; creatorId: string; creatorName: string; creatorUsername?: string; memberNumber: number; label: string }[];
+  profileCategory?: string;
+  profileType?: string;
   profileAccountType?: 'personal' | 'creator' | 'business';
   id?: string;
   _id?: string;
@@ -273,6 +277,7 @@ export type UnifiedProfile = {
     displayName?: string;
     cover?: string;
     bio?: string;
+    businessContact?: { enabled?: string[]; call?: string; directions?: string; website?: string };
     socialLinks?: { platform: string; url: string }[];
     categories?: string[];
     location?: string;

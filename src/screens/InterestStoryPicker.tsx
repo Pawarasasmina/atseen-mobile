@@ -9,6 +9,8 @@ import definitions from '../../assets/onboarding/topics.json';
 import copy from '../../assets/onboarding/copy.json';
 import { clamp, cubicInOut, gestureAxis } from '../utils/welcomeCarousel';
 
+const STORY_GAP = 12;
+
 const sources: Record<string, number> = {
   beach: require('../../assets/onboarding/beach.mp4'), city: require('../../assets/onboarding/city.mp4'),
   coffee: require('../../assets/onboarding/coffee.mp4'), fashion: require('../../assets/onboarding/fashion.mp4'),
@@ -55,12 +57,16 @@ export function InterestStoryPicker({ selected, onToggle, onBack, onContinue, bu
     if (!topic) return;
     const next = clamp(index, 0, topic.stories.length - 1);
     setStoryIndices(old => ({ ...old, [topic.id]: next }));
-    Animated.timing(ys[topic.id], { toValue: -next * current.cardHeight, duration: current.reduced ? 0 : 520, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+    Animated.timing(ys[topic.id], { toValue: -next * (current.cardHeight + STORY_GAP), duration: current.reduced ? 0 : 520, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   };
   useEffect(() => {
     let mounted = true;
     void SecureStore.getItemAsync('onlyme_mobile_welcome_language').then(value => { if (mounted && value && value in copy) setLanguage(value as keyof typeof copy); }).catch(() => undefined);
-    void SecureStore.getItemAsync(storageKey).then(value => {
+    if (accountId === 'preauth') {
+      setClips({});
+      setReady(true);
+      void SecureStore.deleteItemAsync(storageKey).catch(() => undefined);
+    } else void SecureStore.getItemAsync(storageKey).then(value => {
       const saved: unknown = JSON.parse(value || '{}');
       if (mounted && saved && typeof saved === 'object' && !Array.isArray(saved)) {
         setClips(Object.fromEntries(Object.entries(saved).filter(([_, ids]) => Array.isArray(ids) && ids.every(id => typeof id === 'string'))));
@@ -71,15 +77,15 @@ export function InterestStoryPicker({ selected, onToggle, onBack, onContinue, bu
     const app = AppState.addEventListener('change', state => setForeground(state === 'active'));
     const listener = x.addListener(({ value }) => { offset.current = value; });
     return () => { mounted = false; motion.remove(); app.remove(); x.removeListener(listener); x.stopAnimation(); Object.values(ys).forEach(value => value.stopAnimation()); cancelAdvance(); };
-  }, [storageKey, x, ys]);
+  }, [storageKey, accountId, x, ys]);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || accountId === 'preauth') return;
     writes.current = writes.current.then(() => SecureStore.setItemAsync(storageKey, JSON.stringify(clips))).catch(() => undefined);
-  }, [clips, ready, storageKey]);
+  }, [clips, ready, storageKey, accountId]);
   useEffect(() => { cancelAdvance(); setActive(0); x.stopAnimation(); x.setValue(0); }, [query, searching, x]);
   useEffect(() => {
     x.stopAnimation(); x.setValue(live.current.active * width);
-    for (const topic of definitions) { ys[topic.id].stopAnimation(); ys[topic.id].setValue(-(live.current.storyIndices[topic.id] || 0) * cardHeight); }
+    for (const topic of definitions) { ys[topic.id].stopAnimation(); ys[topic.id].setValue(-(live.current.storyIndices[topic.id] || 0) * (cardHeight + STORY_GAP)); }
   }, [width, cardHeight, x, ys]);
   useEffect(() => {
     if (reduced || explored || !foreground) return;
@@ -99,7 +105,7 @@ export function InterestStoryPicker({ selected, onToggle, onBack, onContinue, bu
       else if (drag.current.axis === 'y') {
         const index = current.storyIndices[topic.id] || 0;
         const end = (index === 0 && state.dy > 0) || (index === topic.stories.length - 1 && state.dy < 0);
-        ys[topic.id].setValue(-index * current.cardHeight + state.dy * (end ? .2 : 1));
+        ys[topic.id].setValue(-index * (current.cardHeight + STORY_GAP) + state.dy * (end ? .2 : 1));
       }
     },
     onPanResponderRelease: (_, state) => {
@@ -125,7 +131,7 @@ export function InterestStoryPicker({ selected, onToggle, onBack, onContinue, bu
   };
 
   return <SafeAreaView style={s.safe}>
-    <View style={s.header}><View style={s.top}><Pressable disabled={busy} accessibilityLabel="Back" onPress={onBack} style={s.back}><Feather name="arrow-left" size={20} color="#FFF" /></Pressable><View style={s.progress}><View style={s.progressFill} /></View><View style={s.count}><Text style={s.countText}>{selected.length}</Text></View></View>
+    <View style={s.header}><View style={s.top}><Pressable disabled={busy} accessibilityLabel="Back" onPress={onBack} style={s.back}><Feather name="arrow-left" size={20} color="#FFF" /></Pressable><View style={s.progress}><View style={s.progressFill} /></View><View style={s.count} accessibilityLabel={selected.length >= 3 ? 'Minimum categories selected' : `${selected.length} of 3 categories selected`}>{selected.length >= 3 ? <Feather name="check" size={22} color="#9CCBFF" /> : <Text style={s.countText}>{selected.length}</Text>}</View></View>
       <View style={s.heading}>{searching ? <TextInput accessibilityLabel={t('system.PrototypeInterestPicker.2d0f26bdac')} value={query} onChangeText={setQuery} autoFocus placeholder={t('system.PrototypeInterestPicker.2d0f26bdac')} placeholderTextColor="#FFFFFF66" style={s.searchInput} /> : <View style={s.headingCopy}><Text style={s.headingTitle}>{t('system.InterestStoryPicker.a041eddb3b')}</Text><Text style={s.instructions}>{t('system.InterestStoryPicker.c464ce474c')}</Text></View>}<Pressable accessibilityLabel={searching ? 'Close search' : 'Search'} onPress={() => { setSearching(!searching); setQuery(''); }} style={s.back}><Feather name={searching ? 'x' : 'search'} size={20} color="#FFF" /></Pressable></View>
     </View>
     <View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs}>{topics.map((topic, i) => <Pressable accessibilityRole="button" accessibilityState={{ selected: i === active }} key={topic.id} onPress={() => go(i)} style={[s.tab, i === active && s.tabActive]}>{selected.includes(topic.id) && <View style={s.selectedDot} />}<Text style={[s.tabText, i === active && s.tabTextActive]}>{t(topic.labelKey)}</Text></Pressable>)}</ScrollView></View>
@@ -133,7 +139,7 @@ export function InterestStoryPicker({ selected, onToggle, onBack, onContinue, bu
       {topics.length ? <Animated.View style={[s.row, { width: width * topics.length, flexDirection: language === 'ar' ? 'row-reverse' : 'row', transform: [{ translateX: Animated.add(Animated.multiply(x, language === 'ar' ? 1 : -1), language === 'ar' ? -(topics.length - 1) * width : 0) }] }]}>{topics.map((topic, ti) => <View key={topic.id} style={{ width, height: cardHeight + 16, paddingHorizontal: 18, overflow: 'hidden' }} accessibilityElementsHidden={ti !== active} importantForAccessibility={ti === active ? 'auto' : 'no-hide-descendants'}>
         <Animated.View style={{ transform: [{ translateY: ys[topic.id] }] }}>{topic.stories.map((story, si) => {
           const index = storyIndices[topic.id] || 0, added = selectedClips(topic).includes(`local:${story.media}`);
-          return <View key={`${topic.id}-${story.media}`} style={{ height: cardHeight, marginBottom: 0 }} accessibilityElementsHidden={index !== si} importantForAccessibility={index === si ? 'auto' : 'no-hide-descendants'}><View style={s.card}>
+          return <View key={`${topic.id}-${story.media}`} style={{ height: cardHeight, marginBottom: STORY_GAP }} accessibilityElementsHidden={index !== si} importantForAccessibility={index === si ? 'auto' : 'no-hide-descendants'}><View style={[s.card, added && s.cardSelected]}>
             {Math.abs(ti - active) <= 1 && Math.abs(si - index) <= 1 && <OnboardingVideo source={sources[story.media]} playing={foreground && !reduced && ti === active && si === index} />}
             <LinearGradient pointerEvents="none" colors={['#0002', 'transparent', '#151311']} style={StyleSheet.absoluteFill} />
             <View pointerEvents="none" style={s.bars}>{topic.stories.map((_, bar) => <View key={bar} style={[s.bar, bar <= si && s.barActive]} />)}</View>
@@ -153,6 +159,7 @@ const s = StyleSheet.create({
   heading: { flexDirection: 'row', alignItems: 'center', marginVertical: 17, gap: 12 }, headingCopy: { flex: 1 }, headingTitle: { color: '#FFF', fontSize: 26, fontWeight: '900', letterSpacing: -.6 }, instructions: { color: '#FFFFFF8C', fontSize: 12, lineHeight: 18, marginTop: 7 }, searchInput: { flex: 1, padding: 12, color: '#FFF', borderRadius: 12, backgroundColor: '#FFFFFF0D' },
   tabs: { gap: 18, paddingHorizontal: 20, paddingBottom: 15, alignItems: 'center' }, tab: { flexDirection: 'row', gap: 5, alignItems: 'center', paddingVertical: 7, borderBottomWidth: 2, borderColor: 'transparent' }, tabActive: { borderColor: '#9CCBFF' }, tabText: { color: '#FFFFFF73', fontSize: 13, fontWeight: '700' }, tabTextActive: { color: '#FFF' }, selectedDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: '#9CCBFF' },
   viewport: { flex: 1, overflow: 'hidden' }, row: { flexDirection: 'row' }, card: { flex: 1, borderRadius: 22, overflow: 'hidden', borderWidth: 1, borderColor: '#FFFFFF1A', backgroundColor: '#13171B' }, bars: { position: 'absolute', top: 12, left: 12, right: 12, flexDirection: 'row', gap: 4 }, bar: { flex: 1, height: 2, backgroundColor: '#FFFFFF4D', borderRadius: 2 }, barActive: { backgroundColor: '#FFF' },
+  cardSelected: { borderBottomColor: '#9CCBFF', borderBottomWidth: 2 },
   topicHeading: { position: 'absolute', top: 28, left: 16, right: 16, flexDirection: 'row', justifyContent: 'space-between' }, topicName: { color: '#FFF', fontSize: 24, fontWeight: '900', letterSpacing: -.8 }, chapterCount: { color: '#FFFFFF99', fontSize: 12, fontWeight: '700' },
   swipeCue: { position: 'absolute', top: '42%', right: 20 }, cardBottom: { position: 'absolute', bottom: 16, left: 14, right: 14 }, clipRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 12 }, clipTitle: { flex: 1 }, chapter: { color: '#FFFFFF8C', fontSize: 9, fontWeight: '900', letterSpacing: 1.5 }, storyTitle: { color: '#FFF', fontSize: 14, fontWeight: '900', marginTop: 4 }, creator: { color: '#FFF', fontSize: 11, fontWeight: '700', marginTop: 16 }, handle: { color: '#FFFFFF73', fontWeight: '400' }, add: { width: 56, height: 56, borderRadius: 28, borderWidth: 1, borderColor: '#FFFFFF59', backgroundColor: '#FFFFFF33', alignItems: 'center', justifyContent: 'center' }, added: { backgroundColor: '#9CCBFF', borderColor: '#9CCBFF' }, footer: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 10 }, continue: { backgroundColor: '#9CCBFF', borderRadius: 16, paddingVertical: 16, alignItems: 'center' }, disabled: { opacity: .4 }, continueText: { color: '#07101A', fontWeight: '900', fontSize: 14 }, error: { color: '#F17878', textAlign: 'center', marginBottom: 10 }, empty: { flex: 1, justifyContent: 'center', alignItems: 'center' },
 });

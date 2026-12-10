@@ -76,7 +76,14 @@
           "isIosBackgroundLocationEnabled": false,
           "isAndroidBackgroundLocationEnabled": false
         }
-      ]
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Allow OnlyMe to find people you know using phone numbers in your contacts. Contact names are not uploaded and numbers are not stored."
+        }
+      ],
+      "expo-web-browser"
     ],
     "android": {
       "usesCleartextTraffic": true,

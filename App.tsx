@@ -1,6 +1,11 @@
+import { hasFinishedOnboarding } from './src/utils/onboardingRoute';
+import { offerSavedLogin } from './src/services/savedLogin';
+import { MemberTicketViewer } from './src/components/profile/MemberTicket';
+import { memberTicketData } from './src/utils/memberTicket';
+import type { OnboardingState } from './src/services/onboardingTypes';
 import { StoryComposer } from './src/components/StoryComposer';
 import { RetainedTabs } from './src/components/RetainedTabs';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { monitorScreen } from './src/services/monitoring';
 import { ActivityIndicator, Alert, BackHandler, DeviceEventEmitter, Linking, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -37,10 +42,40 @@ export default function App() {
   const [restoring, setRestoring] = useState(true);
   const [authScreen, setAuthScreen] = useState<'welcome' | 'interests' | 'login' | 'register'>('welcome');
   const [draftInterests, setDraftInterests] = useState<string[]>([]);
+  const [welcomeTicket, setWelcomeTicket] = useState<OnboardingState | null>(null);
+  const [ticketVisible, setTicketVisible] = useState(false), [ticketBusy, setTicketBusy] = useState(false), [ticketError, setTicketError] = useState('');
+  const ticketLock = useRef(false);
+  useEffect(() => { if (!welcomeTicket) { setTicketVisible(false); return; } const timer = setTimeout(() => setTicketVisible(true), 1000); return () => clearTimeout(timer); }, [welcomeTicket]);
+  const finishTicket = async () => {
+    if (ticketLock.current || !session) return;
+    ticketLock.current = true; setTicketBusy(true); setTicketError('');
+    try { await api.saveOnboarding('ticket'); const next = await api.saveOnboarding('complete'); const updated = { ...session, user: next.user }; await authStorage.write(updated); setSession(updated); setWelcomeTicket(null); }
+    catch (error) { setTicketError(error instanceof Error ? error.message : 'Please try again.'); }
+    finally { ticketLock.current = false; setTicketBusy(false); }
+  };
+  const ticketData = welcomeTicket ? memberTicketData({ ...welcomeTicket.user, showMemberNumber: true, city: welcomeTicket.profile?.city }, {}, 100000) : null;
+  const [quickLoginBusy, setQuickLoginBusy] = useState(false);
+  const quickLoginLock = useRef(false);
+  const loginFromWelcome = async (identifier?: string) => {
+    if (quickLoginLock.current) return;
+    if (!identifier) { setLoginIdentifier(''); setAuthScreen('login'); return; }
+    quickLoginLock.current = true; setQuickLoginBusy(true);
+    try {
+      const saved = await authStorage.readSavedLogin();
+      if (!saved || ![saved.user.username, saved.user.email].includes(identifier)) { setLoginIdentifier(identifier); setAuthScreen('login'); return; }
+      const next = await api.resumeDeviceLogin(saved.token);
+      if (!next.accessToken || !next.refreshToken) throw new Error('Please sign in again.');
+      await authStorage.write(next); setSession(next);
+    } catch (error) {
+      const status = (error as { status?: number }).status;
+      if (status === 401 || status === 403) { await authStorage.forgetSavedLogin(); setLoginIdentifier(identifier); setAuthScreen('login'); }
+      else Alert.alert('Could not sign in', error instanceof Error ? error.message : 'Please try again.');
+    } finally { quickLoginLock.current = false; setQuickLoginBusy(false); }
+  };
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [onboardedUserId, setOnboardedUserId] = useState('');
   const sessionId = String(session?.user.id || session?.user._id || '');
-  const logout = async () => { try { await api.logout(); } finally { await authStorage.clear(); setSession(null); setOnboardedUserId(''); setAuthScreen('welcome'); } };
+  const logout = async () => { try { const saved = await authStorage.readSavedLogin(); if (session && saved?.user.username !== session.user.username) await offerSavedLogin(session); await api.logout(); } finally { await authStorage.clear(); setSession(null); setWelcomeTicket(null); setOnboardedUserId(''); setAuthScreen('welcome'); } };
   const [activeTab, setActiveTab] = useState<MainTab>('seen');
   const [createIntent, setCreateIntent] = useState<CreateTarget | null>(null);
   const [messagesRequest, setMessagesRequest] = useState(0);
@@ -50,10 +85,14 @@ export default function App() {
 
   useEffect(() => {
     authStorage.read().then(setSession).catch(() => setSession(null)).finally(() => setRestoring(false));
-    void preAuthOnboarding.read().then(setDraftInterests);
+
   }, []);
 
   useEffect(() => {
+    if (!session && authScreen === 'welcome') {
+      setDraftInterests([]);
+      void preAuthOnboarding.clear();
+    }
     if (session || authScreen === 'welcome') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { setAuthScreen(authScreen === 'register' ? 'interests' : 'welcome'); return true; });
     return () => subscription.remove();
@@ -125,7 +164,7 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar style="light" />
       <NavigationBar style="dark" />
-      {session?.accessToken && sessionId !== onboardedUserId ? <OnboardingScreen key={sessionId} session={session} onLogout={logout} onComplete={async user => { const next = { ...session, user }; await authStorage.write(next); setSession(next); setOnboardedUserId(sessionId); }} /> : session?.accessToken ? <CallLifecycle session={session}><>
+      {session?.accessToken && !hasFinishedOnboarding(session.user) && sessionId !== onboardedUserId ? <OnboardingScreen key={sessionId} session={session} onLogout={logout} onComplete={async (user, ticket) => { if (ticket) { setWelcomeTicket(ticket); setActiveTab('seen'); } const next = { ...session, user }; await authStorage.write(next); setSession(next); setOnboardedUserId(sessionId); }} /> : session?.accessToken ? <CallLifecycle session={session}><>
         <RetainedTabs key={String(session.user.id || session.user._id || session.user.username || 'session')} activeTab={activeTab} covered={createIntent === 'story' || createIntent === 'world' || createIntent === 'experience' || createIntent === 'seen'} renderTab={tab => (
           tab === 'discover' ? <DiscoverScreen session={session} onNavigate={setActiveTab} />
             : tab === 'wall' ? <WallScreen createIntent={createIntent} onCreateIntentHandled={() => setCreateIntent(null)} session={session} onNavigate={setActiveTab} />
@@ -133,11 +172,12 @@ export default function App() {
                 : tab === 'profile' ? <ProfileScreen onLogout={logout} session={session} onNavigate={setActiveTab} onCreate={navigateToCreate} onDirectAccess={() => { setMessagesTab('direct'); setMessagesRequest(value => value + 1); setActiveTab('messages'); }} />
                   : <SeenScreen session={session} onCreate={navigateToCreate} onNavigate={setActiveTab} onLogout={logout} />
         )} />
+        {ticketVisible && ticketData && welcomeTicket ? <MemberTicketViewer onboarding ticket={ticketData} profile={{ ...welcomeTicket.user, city: welcomeTicket.profile?.city }} session={session} onClose={() => { void finishTicket(); }} busy={ticketBusy} error={ticketError} /> : null}
         {createIntent === 'story' ? <StoryComposer accessToken={session.accessToken} onBack={() => setCreateIntent(null)} onDone={() => { setCreateIntent(null); DeviceEventEmitter.emit('profile:refresh'); }} /> : null}
         {createIntent === 'world' ? <WorldFlowScreen session={session} onClose={() => { setCreateIntent(null); DeviceEventEmitter.emit('profile:refresh'); }} onCreatePaidSeen={() => { setPaidSeenFromWorld(true); setCreateIntent('seen'); }} onDirectAccess={() => { setCreateIntent(null); setMessagesTab('direct'); setMessagesRequest(value => value + 1); setActiveTab('messages'); }} /> : null}
         {createIntent === 'experience' ? <CreateExperienceScreen session={session} onClose={() => setCreateIntent(null)} onPublished={() => { setActiveTab('profile'); DeviceEventEmitter.emit('profile:refresh'); }} /> : null}
         {createIntent === 'seen' ? <SeenCreateFlow accessToken={session.accessToken} initialMode={paidSeenFromWorld ? 'ONE_TIME' : null} onClose={() => { setPaidSeenFromWorld(false); setCreateIntent(paidSeenFromWorld ? 'world' : null); }} onPublished={() => { const returnToWorld = paidSeenFromWorld; setPaidSeenFromWorld(false); setCreateIntent(returnToWorld ? 'world' : null); setActiveTab('profile'); }} /> : null}
-      </></CallLifecycle> : authScreen === 'interests' ? <InterestStoryPicker selected={draftInterests} onToggle={id => setDraftInterests(current => { const next = current.includes(id) ? current.filter(item => item !== id) : current.length < 8 ? [...current, id] : current; void preAuthOnboarding.write(next).catch(() => undefined); return next; })} onBack={() => setAuthScreen('welcome')} onContinue={() => setAuthScreen('register')} /> : authScreen === 'register' ? <RegistrationScreen onAuthenticated={setSession} onBack={() => setAuthScreen('interests')} onLogin={() => setAuthScreen('login')} /> : authScreen === 'login' ? <LoginScreen initialIdentifier={loginIdentifier} onAuthenticated={setSession} onBack={() => setAuthScreen('welcome')} onCreate={() => setAuthScreen('interests')} /> : <WelcomeScreen onCreate={() => setAuthScreen('interests')} onLogin={identifier => { setLoginIdentifier(identifier || ''); setAuthScreen('login'); }} />}
+      </></CallLifecycle> : authScreen === 'interests' ? <InterestStoryPicker selected={draftInterests} onToggle={id => setDraftInterests(current => { const next = current.includes(id) ? current.filter(item => item !== id) : current.length < 8 ? [...current, id] : current; void preAuthOnboarding.write(next).catch(() => undefined); return next; })} onBack={() => setAuthScreen('welcome')} onContinue={() => setAuthScreen('register')} /> : authScreen === 'register' ? <RegistrationScreen onAuthenticated={setSession} onBack={() => setAuthScreen('interests')} onLogin={() => setAuthScreen('login')} /> : authScreen === 'login' ? <LoginScreen initialIdentifier={loginIdentifier} onAuthenticated={setSession} onBack={() => setAuthScreen('welcome')} onCreate={() => setAuthScreen('interests')} /> : <WelcomeScreen saving={quickLoginBusy} onCreate={() => setAuthScreen('interests')} onLogin={identifier => { void loginFromWelcome(identifier); }} />}
     </SafeAreaProvider>
   );
 }

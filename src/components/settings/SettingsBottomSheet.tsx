@@ -2,12 +2,12 @@ import { useEffect, useRef, type ComponentRef, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-export function SettingsBottomSheet({ title, busy, onClose, children, pageKey, showScrollIndicator = false, closeLabel = 'Close account ownership and control' }: { title: string; busy: boolean; onClose: () => void; children: ReactNode; pageKey: string; closeLabel?: string; showScrollIndicator?: boolean }) {
+export function SettingsBottomSheet({ title, busy, onClose, children, pageKey, showScrollIndicator = false, closeLabel = 'Close account ownership and control', visible = true, onDismiss }: { visible?: boolean; onDismiss?: () => void; title: string; busy: boolean; onClose: () => void; children: ReactNode; pageKey: string; closeLabel?: string; showScrollIndicator?: boolean }) {
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [pageKey]);
-  return <Modal transparent animationType="fade" statusBarTranslucent onRequestClose={() => { if (!busy) onClose(); }}>
+  return <Modal visible={visible} onDismiss={onDismiss} transparent animationType="fade" statusBarTranslucent onRequestClose={() => { if (!busy) onClose(); }}>
     <View style={s.layer}><Pressable accessibilityRole="button" accessibilityLabel={closeLabel} disabled={busy} onPress={onClose} style={s.dim} />
       <View accessibilityViewIsModal accessibilityLabel={title} style={[s.sheet, { maxHeight: height * .88 }]}>
         <ScrollView ref={scroll} bounces={false} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={showScrollIndicator} style={{ flexGrow: 0 }} contentContainerStyle={[s.content, { paddingBottom: 36 + insets.bottom }]}>
