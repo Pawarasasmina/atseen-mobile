@@ -1,3 +1,4 @@
+import { useFirstTimeHintsBlocked } from '../components/FirstTimeHints';
 import { useScreenActive } from '../components/RetainedTabs';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
@@ -22,6 +23,7 @@ export function SeenScreen({ session, onCreate, onLogout, onNavigate }: { sessio
   const [selected, setSelected] = useState<Seen | null>(null), [createOpen, setCreateOpen] = useState(false), [activityOpen, setActivityOpen] = useState(false);
   const [nextPage, setNextPage] = useState(1), [hasMore, setHasMore] = useState(false), [loadingMore, setLoadingMore] = useState(false);
   const [visibleIds, setVisibleIds] = useState<string[]>([]);
+  useFirstTimeHintsBlocked(searchOpen || createOpen || activityOpen);
   const generation = useRef(0), pending = useRef(false);
   const list = useRef<FlatList<Seen>>(null);
   const load = useCallback(async (page = 1) => {

@@ -1,3 +1,4 @@
+import { COIN_IMAGE } from './CoinIcon';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, AppState, Keyboard, Linking, Pressable, ScrollView, SectionList, StyleSheet, Text, TextInput, View, Image } from 'react-native';
 import { Feather } from '@expo/vector-icons';
@@ -12,7 +13,7 @@ import { resolvedGiftTier } from '../utils/giftPresentation';
 import { newClientMessageId } from '../utils/format';
 import { colors } from '../theme';
 
-function Coins({ amount }: { amount: number }) { return <View style={s.coins}><Image source={require('../../assets/profile-coin.png')} style={s.coin} /><Text style={s.cost}>{Number(amount || 0).toLocaleString()}</Text></View>; }
+function Coins({ amount }: { amount: number }) { return <View style={s.coins}><Image source={COIN_IMAGE} style={s.coin} /><Text style={s.cost}>{Number(amount || 0).toLocaleString()}</Text></View>; }
 function GiftCelebration({ gift, preview, onClose, name }: { gift: Gift; preview: boolean; onClose: () => void; name: string }) {
   const entrance = useRef(new Animated.Value(0)).current;
   const tier = resolvedGiftTier(gift), large = ['BIG', 'LEGENDARY', 'VAULT'].includes(tier);

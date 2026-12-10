@@ -1,3 +1,4 @@
+import { useFirstTimeHintsBlocked } from '../components/FirstTimeHints';
 import { ProfileStarter } from '../components/profile/ProfileStarter';
 import { ProfileWaysToEarn } from '../components/profile/ProfileWaysToEarn';
 import { SeenCreateFlow } from '../components/SeenCreateFlow';
@@ -61,6 +62,7 @@ export function ProfileScreen({ onNavigate, onCreate, onDirectAccess, onLogout, 
   useEffect(() => { if (!previewNotice) return; const timer = setTimeout(() => setPreviewNotice(false), 2800); return () => clearTimeout(timer); }, [previewNotice]);
   const insets = useSafeAreaInsets();
   const [data, setData] = useState<UnifiedProfile | null>(null);
+  const dataRef = useRef(data); dataRef.current = data;
   const [dreamData, setDreamData] = useState<DreamData | null>(null);
   const [unreadActivity, setUnreadActivity] = useState(0), [waiting, setWaiting] = useState(0);
   const [gifts, setGifts] = useState<ProfileGift[]>([]);
@@ -73,8 +75,8 @@ export function ProfileScreen({ onNavigate, onCreate, onDirectAccess, onLogout, 
   const [publishedSeen, setPublishedSeen] = useState<ExperiencePublication | null>(null);
   const [publishedShareOpen, setPublishedShareOpen] = useState(false);
   useEffect(() => {
-    const subscription = DeviceEventEmitter.addListener('seen:published', (publication: ExperiencePublication) => { setPublishedSeen(publication); void load(); });
-    const refresh = DeviceEventEmitter.addListener('profile:refresh', () => { void load(); });
+    const subscription = DeviceEventEmitter.addListener('seen:published', (publication: ExperiencePublication) => { setPublishedSeen(publication); void latestLoad.current?.(); });
+    const refresh = DeviceEventEmitter.addListener('profile:refresh', () => { void latestLoad.current?.(); });
     return () => { subscription.remove(); refresh.remove(); };
   }, []);
   const [form, setForm] = useState<FormKind | null>(null), [connections, setConnections] = useState<string | null>(null);
@@ -93,6 +95,7 @@ export function ProfileScreen({ onNavigate, onCreate, onDirectAccess, onLogout, 
   const [feedArchiveOpen, setFeedArchiveOpen] = useState(false);
   const [collection, setCollection] = useState<Collection | null>(null);
   const [giftBusy, setGiftBusy] = useState(false);
+  useFirstTimeHintsBlocked(Boolean(form || connections || createOpen || ownerMenu || giftsOpen || media || commentPost || walletOpen || settingsOpen || archiveOpen || activityOpen || dashboardOpen || starterSeenMode || profileShareOpen || feedArchiveOpen || collection || publishedShareOpen || membershipsOpen));
   const loadLocked = useRef(false), giftLocked = useRef(false);
   const loadPending = useRef(false), latestLoad = useRef<(() => Promise<void>) | null>(null);
   const requestVersion = useRef(0);
@@ -110,9 +113,11 @@ export function ProfileScreen({ onNavigate, onCreate, onDirectAccess, onLogout, 
   const load = useCallback(async () => {
     if (loadLocked.current) { loadPending.current = true; return; }
     loadLocked.current = true; const version = ++requestVersion.current; setError('');
+    if (!dataRef.current?.profile) setLoading(true);
     try {
       const next = await api.getUnifiedMe(session.accessToken);
       if (requestVersion.current !== version) return;
+      if (!next?.profile) throw new Error('The profile response was incomplete. Please retry.');
       setData(next); setPhotos(next.media || []); setLoading(false); setSectionErrors({});
       const section = async <T,>(name: string, action: () => Promise<T>, apply: (result: T) => void) => {
         try { const result = await action(); if (requestVersion.current === version) apply(result); }
@@ -130,10 +135,11 @@ export function ProfileScreen({ onNavigate, onCreate, onDirectAccess, onLogout, 
         section('Activity', () => api.getProfileActivityCount(), result => setUnreadActivity(result.unreadCount || 0)),
         creator ? section('Direct Access', () => api.listDirectAccessWindows(session.accessToken), result => setWaiting((result.windows || []).filter(item => item.settlementStatus === 'HELD').length)) : Promise.resolve(setWaiting(0)),
       ]);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Profile could not load.'); }
-    finally { loadLocked.current = false; setLoading(false); setRefreshing(false); if (loadPending.current && latestLoad.current) { loadPending.current = false; void latestLoad.current(); } }
+    } catch (e) { if (requestVersion.current === version) setError(e instanceof Error && e.message ? e.message : 'Profile could not load. Check your connection and retry.'); }
+    finally { loadLocked.current = false; if (requestVersion.current === version) { setLoading(false); setRefreshing(false); } if (loadPending.current && latestLoad.current) { loadPending.current = false; void latestLoad.current(); } }
   }, [session.accessToken]);
   useEffect(() => { latestLoad.current = load; load(); const sub = AppState.addEventListener('change', (state) => { if (state === 'active' && screenActiveRef.current) load(); }); return () => { latestLoad.current = null; requestVersion.current++; sub.remove(); }; }, [load]);
+  useEffect(() => { if (screenVisible && !dataRef.current?.profile && !loadLocked.current) void latestLoad.current?.(); }, [screenVisible]);
   const avatarWorld = profileAvatarWorld(data?.planets);
   const profile = data?.profile, dream = dreamData?.dream, metrics = data?.publicMetrics || {};
   const canCreate = Boolean(data?.viewerCapabilities?.isOwner && ['fan', 'creator'].includes(profile?.role || '')), creator = Boolean(profile?.isCreator && data?.viewerCapabilities?.canAccessStudio);
@@ -153,7 +159,7 @@ export function ProfileScreen({ onNavigate, onCreate, onDirectAccess, onLogout, 
   const nav = <BottomNav active="profile" avatar={profile?.avatar || session.user.avatar} name={profile?.displayName || session.user.name} onSelect={onNavigate} compactProfile />;
   if (loading) return <SafeAreaView style={s.safe}><View style={s.screen}><SkeletonRows count={7} />{nav}</View></SafeAreaView>;
   return <SafeAreaView style={s.safe}><View style={s.screen}>{!profile || !data ? <ScreenState icon="person-circle-outline" title="Profile could not load" message={error} onPress={load} /> : <ScrollView removeClippedSubviews={false} contentContainerStyle={s.scroll} refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.blue} onRefresh={() => { setRefreshing(true); load(); }} />}>
-    <View style={s.topHead}><View style={s.headerActions}>{canCreate ? <IconButton icon="plus" label="Create" onPress={() => setCreateOpen(true)} size={15} color={colors.muted} style={s.plus} /> : null}<Pressable accessibilityLabel="Activity" accessibilityRole="button" hitSlop={6} onPress={() => setActivityOpen(true)} style={s.spark}><Text style={s.sparkText}>✦</Text>{unreadActivity > 0 ? <Text style={s.activityCount}>{unreadActivity > 99 ? '99+' : unreadActivity}</Text> : null}</Pressable></View></View>
+    <View style={s.topHead}><View style={s.headerActions}>{canCreate ? <IconButton icon="plus" label="Create" onPress={() => setCreateOpen(true)} size={15} color={colors.muted} style={s.plus} /> : null}<Pressable accessibilityLabel="Activity" accessibilityRole="button" hitSlop={6} onPress={() => setActivityOpen(true)} style={s.spark}><Ionicons name="sparkles" color={colors.blue} size={19} />{unreadActivity > 0 ? <Text style={s.activityCount}>{unreadActivity > 99 ? '99+' : unreadActivity}</Text> : null}</Pressable></View></View>
     {error ? <Pressable onPress={load}><Text style={s.sectionError}>{error} · Retry</Text></Pressable> : null}
     {publishedSeen ? <View style={s.publishedBanner}>{publishedSeen.coverMedia?.secureUrl || publishedSeen.coverMedia?.url ? <Image source={{ uri: resolveMediaUrl(publishedSeen.coverMedia.secureUrl || publishedSeen.coverMedia.url || '') }} style={s.publishedCover} /> : <View style={s.publishedCoverFallback}><Ionicons color={colors.blue} name="eye-outline" size={18} /></View>}<View style={s.publishedCopy}><View style={s.publishedStatus}><Ionicons color="#72D59D" name="checkmark" size={15} /><Text style={s.publishedTitle}>Published</Text></View><Text numberOfLines={1} style={s.publishedName}>{publishedSeen.title || 'Your Seen'}</Text></View><Pressable onPress={() => setPublishedShareOpen(true)} style={s.publishedShare}><Text style={s.publishedShareText}>Share</Text></Pressable></View> : null}
     <View style={s.identity}><ProfileAvatar profile={profile} hasStories={stories.length > 0} worldId={avatarWorld ? recordId(avatarWorld) : undefined} worldTitle={avatarWorld?.title} onOpenWorld={() => { if (avatarWorld) openWeb(`/world/${recordId(avatarWorld)}`); }} onOpenStories={() => setMedia({ items: stories, index: 0 })} onAddStory={() => onCreate('story')} /><View style={s.identityCopy}><View style={s.nameLine}><Text numberOfLines={1} style={s.name}><Text style={s.at}>@</Text>{profile.username}</Text>{profile.memberNumber && profile.memberNumber > 10000 && profile.showMemberNumber !== false ? <Text style={s.memberNumber}>№{profile.memberNumber.toLocaleString()}</Text> : null}<MemberTicket profile={profile} session={session} /><ProfileVerifiedBadge profile={profile} accessToken={session.accessToken} onRefresh={load} /></View><Text style={s.displayName}>{profile.displayName || profile.username}</Text><View style={s.stats}>{[['Followers', 'followers', metrics.followerCount], ['Following', 'following', metrics.followingCount], ['Seen by', 'seen-by', metrics.seenByCount]].map(([label, key, count]) => <Pressable accessibilityLabel={`${label}: ${count ?? 'unavailable'}`} key={String(key)} onPress={() => setConnections(String(key))} style={s.stat}><Text style={s.statValue}>{typeof count === 'number' ? compact(count) : '—'}</Text><Text style={s.statLabel}>{label}</Text></Pressable>)}</View></View></View>

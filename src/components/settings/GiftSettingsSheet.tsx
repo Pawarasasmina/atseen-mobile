@@ -1,3 +1,4 @@
+import { COIN_IMAGE } from '../CoinIcon';
 import { useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { api, resolveMediaUrl } from '../../services/api';
@@ -31,7 +32,7 @@ export function GiftSettingsSheet({ onClose, onSaved }: { onClose: () => void; o
       const uri = resolveMediaUrl(preview.imageUrl || preview.image || '');
       return <Pressable key={collection.id} accessibilityRole="switch" accessibilityLabel={collection.name} accessibilityState={{ checked: enabled, disabled: busy || resource.loading }} disabled={busy || resource.loading} onPress={() => void toggle(collection.id)} style={[s.row, index > 0 && s.divider]}>
         <View style={s.preview}>{uri ? <Image source={{ uri }} resizeMode="contain" style={{ width: 32, height: 32, transform: [{ translateX: 32 * (preview.imagePositionX || 0) / 100 }, { translateY: 32 * (preview.imagePositionY || 0) / 100 }, { scale: (preview.displayScale || 100) / 100 }] }} /> : null}</View>
-        <View style={s.copy}><Text style={s.name}>{collection.name}</Text><View style={s.price}><Text style={s.detail}>{collection.gifts.length} ·</Text><Image source={require('../../../assets/profile-coin.png')} style={s.coin} /><Text style={s.detail}>{minimum.toLocaleString()}{maximum !== minimum ? `–${maximum.toLocaleString()}` : ''}</Text></View></View>
+        <View style={s.copy}><Text style={s.name}>{collection.name}</Text><View style={s.price}><Text style={s.detail}>{collection.gifts.length} ·</Text><Image source={COIN_IMAGE} style={s.coin} /><Text style={s.detail}>{minimum.toLocaleString()}{maximum !== minimum ? `–${maximum.toLocaleString()}` : ''}</Text></View></View>
         <View accessible={false} style={[s.toggle, enabled && s.toggleOn]}><View style={[s.knob, enabled && s.knobOn]} /></View>
       </Pressable>;
     })}{collections.length ? <Text style={s.footer}>{collections.filter(collection => collection.gifts.every(gift => gift.enabled)).length}/{collections.length} collections on · The Vault is where legends live</Text> : <Text style={s.detail}>No gifts are available right now.</Text>}</View> : null}

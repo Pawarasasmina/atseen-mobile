@@ -1,3 +1,4 @@
+import { COIN_IMAGE } from '../CoinIcon';
 import { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { WalletPack } from '../../services/walletTypes';
@@ -9,7 +10,7 @@ export function WalletTopUpPacks({ balance, packs, busy, loading, onSelect, onRe
   const available = validWalletPacks(packs);
   const visible = more ? available : available.slice(0, 3);
   return <>
-    <View style={s.header}><Text accessibilityRole="header" style={s.title}>Coins</Text><View style={s.balance}><Text style={s.muted}>You have</Text><Image source={require('../../../assets/profile-coin.png')} style={s.smallCoin} /><Text style={s.muted}>{balance.toLocaleString()}</Text></View></View>
+    <View style={s.header}><Text accessibilityRole="header" style={s.title}>Coins</Text><View style={s.balance}><Text style={s.muted}>You have</Text><Image source={COIN_IMAGE} style={s.smallCoin} /><Text style={s.muted}>{balance.toLocaleString()}</Text></View></View>
     <SettingsFeedback loading={loading} />
     {!loading && !available.length ? <SettingsFeedback error="Coin packs are unavailable." retry={onRetry} /> : null}
     <View style={s.grid}>{visible.map((pack, index) => {
@@ -17,8 +18,8 @@ export function WalletTopUpPacks({ balance, packs, busy, loading, onSelect, onRe
       const badge = pack.badge === 'popular' ? 'Popular' : pack.badge === 'best_value' ? 'Best value' : '';
       return <Pressable key={pack.usd} accessibilityRole="button" accessibilityLabel={`${pack.stars.toLocaleString()} coins${bonus ? ` plus ${bonus.toLocaleString()} bonus coins` : ''}, ${walletMoney(pack.totalUsd ?? pack.usd)}${pack.taxUsd ? ` including ${walletMoney(pack.taxUsd)} tax` : ''}`} accessibilityState={{ disabled: busy || loading }} disabled={busy || loading} onPress={() => onSelect(pack)} style={[s.pack, badge && s.featured, busy && s.disabled]}>
         {badge ? <Text style={s.badge}>{badge}</Text> : null}
-        <View accessible={false} style={s.art}><Image source={require('../../../assets/profile-coin.png')} style={[s.artCoin, { transform: [{ rotate: '-12deg' }] }]} />{index > 1 ? <Image source={require('../../../assets/profile-coin.png')} style={[s.artCoin, s.extraCoin]} /> : null}</View>
-        <View style={s.amount}><Image source={require('../../../assets/profile-coin.png')} style={s.smallCoin} /><Text style={s.coins}>{pack.stars.toLocaleString()}</Text></View>
+        <View accessible={false} style={s.art}><Image source={COIN_IMAGE} style={[s.artCoin, { transform: [{ rotate: '-12deg' }] }]} />{index > 1 ? <Image source={COIN_IMAGE} style={[s.artCoin, s.extraCoin]} /> : null}</View>
+        <View style={s.amount}><Image source={COIN_IMAGE} style={s.smallCoin} /><Text style={s.coins}>{pack.stars.toLocaleString()}</Text></View>
         <Text style={[s.bonus, bonus > 0 && s.green]}>{bonus ? `+${bonus.toLocaleString()} extra` : 'Coins'}</Text>
         <View style={s.price}><Text style={s.priceText}>{walletMoney(pack.totalUsd ?? pack.usd)}</Text></View>
         {Number(pack.taxUsd) > 0 ? <Text style={s.tax}>{walletMoney(pack.usd)} + {walletMoney(pack.taxUsd)} tax</Text> : null}
