@@ -1,3 +1,4 @@
+import { useSeenRecommendationTracking } from '../useSeenRecommendationTracking';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -11,7 +12,7 @@ import type { Session, WallPost } from '../../types';
 import { wallStyles as styles, wallContextLabels as contextLabels } from './WallPresentation';
 import { UniversalReportSheet } from '../UniversalReportSheet';
 
-export function WallPostCard({ onComment, onRemove, onEdit, post, session, updatePost, grid = false, searchPreview = false, detail = false, menuRequest = 0, ownerProfile = false }: { ownerProfile?: boolean; onComment: (post: WallPost) => void; onRemove: (id: string, authorId?: string) => void; onEdit: (post: WallPost) => void; post: WallPost; session: Session; updatePost: (post: WallPost) => void; grid?: boolean; searchPreview?: boolean; detail?: boolean; menuRequest?: number }) {
+export function WallPostCard({ active = false, onComment, onRemove, onEdit, post, session, updatePost, grid = false, searchPreview = false, detail = false, menuRequest = 0, ownerProfile = false }: { active?: boolean; ownerProfile?: boolean; onComment: (post: WallPost) => void; onRemove: (id: string, authorId?: string) => void; onEdit: (post: WallPost) => void; post: WallPost; session: Session; updatePost: (post: WallPost) => void; grid?: boolean; searchPreview?: boolean; detail?: boolean; menuRequest?: number }) {
   const [busy, setBusy] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [menu, setMenu] = useState<{ title: string; items: { text: string; onPress?: () => void; style?: string }[] } | null>(null);
@@ -19,6 +20,7 @@ export function WallPostCard({ onComment, onRemove, onEdit, post, session, updat
   const locked = useRef(false);
   const id = post.originalPostId || post.id;
   const author = post.author || post.creator;
+  useSeenRecommendationTracking({ id, creator: author, category: post.topic || post.context, recommendationBatchId: post.recommendationBatchId }, active && !menu && !reportOpen, session.accessToken, 'feed_post');
   const isMine = String(author?.id || author?._id) === String(session.user.id || session.user._id);
   const action = async (kind: 'hide' | 'report' | 'block-author' | 'archive' | 'delete' | 'bump' | 'resolution', payload = {}) => {
     if (locked.current) return;

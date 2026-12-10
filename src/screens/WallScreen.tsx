@@ -198,9 +198,11 @@ export function WallScreen({ createIntent, onCreateIntentHandled, onNavigate, se
   const generation = useRef(0);
   const paging = useRef(false);
   const viewed = useRef(new Set<string>());
+  const [visiblePostIds, setVisiblePostIds] = useState<string[]>([]);
   const viewability = useRef({ itemVisiblePercentThreshold: 60, minimumViewTime: 1000 }).current;
   const onVisible = useRef(({ viewableItems }: { viewableItems: { item: WallPost }[] }) => {
     if (!screenActiveRef.current) return;
+    setVisiblePostIds(viewableItems.map(({ item }) => item.id));
     viewableItems.forEach(({ item }) => {
       const id = item.originalPostId || item.id;
       if (viewed.current.has(id)) return;
@@ -208,14 +210,17 @@ export function WallScreen({ createIntent, onCreateIntentHandled, onNavigate, se
       api.markWallViewed(id).then(result => setPosts(current => current.map(post => (post.originalPostId || post.id) === id ? { ...post, viewCount: result.viewCount } : post))).catch(() => viewed.current.delete(id));
     });
   }).current;
+  const feedToken = useRef('');
   const query = wallQuery(filters);
   const load = useCallback(async () => {
     const request = ++generation.current;
     setError('');
     try {
-      const result = await api.listWallFeed(query, session.accessToken);
+      const requestToken = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const result = await api.listWallFeed(`${query}&recommend=1&refreshToken=${encodeURIComponent(requestToken)}`, session.accessToken);
       if (request !== generation.current) return;
-      setPosts((result.items || []).map(normalizeWallPost)); setPage(1); setHasMore(result.pagination.page < (result.pagination.pages || 0));
+      feedToken.current = requestToken;
+      setPosts((result.items || []).map(item => ({ ...normalizeWallPost(item), recommendationBatchId: result.recommendation?.batchId }))); setPage(1); setHasMore(result.pagination.page < (result.pagination.pages || 0));
     } catch (reason) { if (request === generation.current) setError(reason instanceof Error ? reason.message : 'Wall is unavailable.'); }
     finally { if (request === generation.current) { setLoading(false); setRefreshing(false); } }
   }, [query, session.accessToken]);
@@ -234,7 +239,7 @@ export function WallScreen({ createIntent, onCreateIntentHandled, onNavigate, se
     if (!hasMore || paging.current || loading || refreshing) return;
     paging.current = true; setLoadingMore(true);
     const request = generation.current;
-    try { const result = await api.listWallFeed(wallQuery(filters, page + 1), session.accessToken); if (request !== generation.current) return; setPosts(current => mergeWallPosts(current, result.items.map(normalizeWallPost))); setPage(result.pagination.page); setHasMore(result.pagination.page < (result.pagination.pages || 0)); setError(''); }
+    try { const result = await api.listWallFeed(`${wallQuery(filters, page + 1)}&recommend=1&refreshToken=${encodeURIComponent(feedToken.current)}`, session.accessToken); if (request !== generation.current) return; setPosts(current => mergeWallPosts(current, result.items.map(item => ({ ...normalizeWallPost(item), recommendationBatchId: result.recommendation?.batchId })))); setPage(result.pagination.page); setHasMore(result.pagination.page < (result.pagination.pages || 0)); setError(''); }
     catch (reason) { if (request === generation.current) setError(reason instanceof Error ? reason.message : 'Could not load more notes.'); }
     finally { paging.current = false; setLoadingMore(false); }
   };
@@ -256,7 +261,7 @@ export function WallScreen({ createIntent, onCreateIntentHandled, onNavigate, se
     {filters.q ? <Pressable onPress={() => setFilters(current => ({ ...current, q: '' }))}><Text style={styles.searchNotice}>Search: {filters.q} &#215;</Text></Pressable> : null}
     {loading ? <SkeletonRows count={3} /> : null}
   </>;
-  return <SafeAreaView style={styles.safe}><View style={styles.screen}><WallToast /><FlatList ref={wallList} onViewableItemsChanged={onVisible} viewabilityConfig={viewability} key={view} numColumns={view === 'grid' ? 2 : 1} columnWrapperStyle={view === 'grid' ? styles.gridRow : undefined} contentContainerStyle={styles.list} data={loading ? [] : posts} keyExtractor={item => item.id} ListHeaderComponent={header} ListEmptyComponent={loading ? undefined : <ScreenState icon="easel-outline" title={error ? 'Wall could not load' : 'No notes here yet'} action={error ? 'Retry' : 'Clear filters'} message={error || 'Try another need or location, or share the first note.'} onPress={error ? load : () => setFilters(initialWallFilters)} />} ListFooterComponent={loadingMore ? <ActivityIndicator color={colors.blue} style={{ padding: 20 }} /> : posts.length && error ? <Pressable onPress={load}><Text style={styles.searchNotice}>{error} &#183; Retry</Text></Pressable> : undefined} onEndReached={() => { if (screenActive && !error) loadMore(); }} onEndReachedThreshold={.4} refreshControl={<RefreshControl onRefresh={() => { setRefreshing(true); load(); loadExtras(); loadActivity(); }} refreshing={refreshing} tintColor={colors.blue} />} renderItem={({ item }) => <WallPostCard grid={view === 'grid'} onEdit={post => { setEditPost(post); setEditText(post.text); }} onRemove={removePost} onComment={post => { setCommentPost(post); api.markWallViewed(post.originalPostId || post.id).catch(() => undefined); }} post={item} session={session} updatePost={updatePost} />} />
+  return <SafeAreaView style={styles.safe}><View style={styles.screen}><WallToast /><FlatList ref={wallList} onViewableItemsChanged={onVisible} viewabilityConfig={viewability} key={view} numColumns={view === 'grid' ? 2 : 1} columnWrapperStyle={view === 'grid' ? styles.gridRow : undefined} contentContainerStyle={styles.list} data={loading ? [] : posts} keyExtractor={item => item.id} ListHeaderComponent={header} ListEmptyComponent={loading ? undefined : <ScreenState icon="easel-outline" title={error ? 'Wall could not load' : 'No notes here yet'} action={error ? 'Retry' : 'Clear filters'} message={error || 'Try another need or location, or share the first note.'} onPress={error ? load : () => setFilters(initialWallFilters)} />} ListFooterComponent={loadingMore ? <ActivityIndicator color={colors.blue} style={{ padding: 20 }} /> : posts.length && error ? <Pressable onPress={load}><Text style={styles.searchNotice}>{error} &#183; Retry</Text></Pressable> : undefined} onEndReached={() => { if (screenActive && !error) loadMore(); }} onEndReachedThreshold={.4} refreshControl={<RefreshControl onRefresh={() => { setRefreshing(true); load(); loadExtras(); loadActivity(); }} refreshing={refreshing} tintColor={colors.blue} />} renderItem={({ item }) => <WallPostCard active={screenActive && visiblePostIds.includes(item.id)} grid={view === 'grid'} onEdit={post => { setEditPost(post); setEditText(post.text); }} onRemove={removePost} onComment={post => { setCommentPost(post); api.markWallViewed(post.originalPostId || post.id).catch(() => undefined); }} post={item} session={session} updatePost={updatePost} />} />
     <Modal visible={searchOpen} animationType="slide" onRequestClose={() => setSearchOpen(false)}>{searchOpen ? <SearchScreen returnLabel="Wall" session={session} onClose={() => setSearchOpen(false)} /> : null}</Modal>
     <Modal visible={Boolean(editPost)} transparent animationType="slide" onRequestClose={() => { if (!editing) setEditPost(null); }}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalBackdrop}><View style={styles.sheet}><Text style={styles.sheetTitle}>Edit note</Text><TextInput editable={!editing} multiline maxLength={2000} value={editText} onChangeText={setEditText} style={styles.composerInput} /><Pressable disabled={editing || !editText.trim()} onPress={edit} style={styles.publishButton}>{editing ? <ActivityIndicator /> : <Text style={styles.publishText}>Save changes</Text>}</Pressable><Pressable disabled={editing} onPress={() => setEditPost(null)}><Text style={styles.searchNotice}>Cancel</Text></Pressable></View></KeyboardAvoidingView></Modal>
     <WallLocationSheet visible={locationOpen} value={filters.location} onClose={() => setLocationOpen(false)} onSelect={place => setFilters(current => ({ ...current, location: place.label, scope: place.label ? 'custom' : 'worldwide' }))} /><StoryModal group={storyGroup} groups={stories} onClose={() => { setStoryGroup(null); loadExtras(); }} session={session} updatePost={updatePost} /><WallNeedsPage mode={needsPage} onClose={() => { if (needsPage === 'explore' && filters.selected.length) setReturnToFeed(true); setNeedsPage(null); }} onSelect={type => { setComposerText(''); setComposerType(type); setNeedsPage(null); setComposerOpen(true); }} onToggle={toggle} selected={filters.selected} activity={activity} loading={activityLoading} error={activityError} onRetry={loadActivity} location={filters.location} /><ComposerModal initialText={composerText} initialType={composerType} initialLocation={filters.location} onClose={() => { setComposerOpen(false); setNeedsPage('picker'); }} onCreated={() => { setComposerOpen(false); setFilters(initialWallFilters); load(); loadActivity(); }} session={session} visible={composerOpen} /><WallNoteScreen onClose={() => setCommentPost(null)} post={commentPost} session={session} updatePost={updatePost} onRemove={removePost} /><BottomNav compactProfile active="wall" avatar={session.user.avatar} name={session.user.name || session.user.username} onSelect={onNavigate} /></View></SafeAreaView>;

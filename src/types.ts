@@ -51,7 +51,7 @@ export type Engagement = { reactionCount?: number; reactionBreakdown?: Record<st
 export type SeenMedia = { assetId?: string; secureUrl?: string; url?: string; playbackUrl?: string; iosPlaybackUrl?: string; mobileDataUrl?: string; thumbnailUrl?: string; posterUrl?: string; mediaType?: string; resourceType?: string; type?: string; mimeType?: string; format?: string; duration?: number; durationSeconds?: number; width?: number; height?: number };
 export type SeenBlock = { id?: string; type?: string; order?: number; text?: string; url?: string; label?: string; media?: SeenMedia; metadata?: Record<string, unknown> };
 export type SeenChapter = { stableChapterId?: string; id?: string; order?: number; title?: string; isPreview?: boolean; worldBonus?: boolean; locked?: boolean; blocks?: SeenBlock[]; releaseMode?: 'IMMEDIATE' | 'SCHEDULED'; releaseAt?: string | null };
-export type Seen = { id?: string; _id?: string; kind?: string; title?: string; summary?: string; description?: string; category?: string; tags?: string[]; captionsEnabled?: boolean; publishedAt?: string; status?: string; previousSeen?: Seen | null; coverMedia?: SeenMedia; introMedia?: SeenMedia; creator?: User & { verified?: boolean; location?: string }; chapters?: SeenChapter[]; engagement?: Engagement; access?: string; statusVersion?: number; createdAt?: string; updatedAt?: string; isPinned?: boolean; series?: { id?: string; name?: string } | null; seriesId?: string | null; allowDownload?: boolean; ownerCount?: number; pricing?: { mode?: string; starsAmount?: number | null }; nextSeen?: Seen | null };
+export type Seen = { recommendationBatchId?: string; id?: string; _id?: string; kind?: string; title?: string; summary?: string; description?: string; category?: string; tags?: string[]; captionsEnabled?: boolean; publishedAt?: string; status?: string; previousSeen?: Seen | null; coverMedia?: SeenMedia; introMedia?: SeenMedia; creator?: User & { verified?: boolean; location?: string }; chapters?: SeenChapter[]; engagement?: Engagement; access?: string; statusVersion?: number; createdAt?: string; updatedAt?: string; isPinned?: boolean; series?: { id?: string; name?: string } | null; seriesId?: string | null; allowDownload?: boolean; ownerCount?: number; pricing?: { mode?: string; starsAmount?: number | null }; nextSeen?: Seen | null };
 export type PublicationMedia = SeenMedia & { assetId: string; resourceType: 'image' | 'video' | 'raw'; mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE'; secureUrl: string; thumbnailUrl?: string; format?: string; bytes?: number };
 export type ChapterBlock = SeenBlock & { id: string; type: 'TEXT' | 'HIGHLIGHT' | 'KEY_POINT' | 'LIST' | 'POLL' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'LINK'; order: number; media?: PublicationMedia };
 export type ExperiencePublication = Seen & {
@@ -99,6 +99,7 @@ export type WorldPricing = { currentPrice: number; canChangePrice: boolean; next
 export type DiscoverStory = { id: string; mediaUrl?: string; image?: string; thumbnailUrl?: string; mediaType?: string; caption?: string; duration?: number; viewed?: boolean; owner?: User; createdAt?: string; allowReactions?: boolean; allowReplies?: boolean; allowSharing?: boolean; audience?: string; editorMetadata?: import('./utils/storyEditor').StoryEditorData & { sharedCard?: import('./utils/sharedNoteStory').SharedNoteCard; sourceStoryId?: string; }; viewerReaction?: string | null };
 export type DiscoverWorld = { id?: string; title?: string; route?: string; peopleCount?: number; memberCount?: number };
 export type DiscoverPerson = User & {
+  recommendationBatchId?: string;
   userId?: string; creatorId?: string; coverImage?: string; cover?: string; category?: string; city?: string; country?: string; location?: string;
   status?: string; isFollowing?: boolean; following?: boolean; recommendationReason?: string; profileUrl?: string;
   media?: { url?: string; type?: string; poster?: string }; reason?: { code?: string; detail?: string };
@@ -120,7 +121,7 @@ export type ShareRecipient = User & { atSeenActive?: boolean; statusEmoji?: stri
 export type SharedContentResult = { sent?: { recipientId: string }[]; failed?: { recipientId: string; message: string }[] };
 
 export type WallMedia = { transcript?: string; _id?: string; id?: string; assetId?: string; url?: string; secureUrl?: string; mediaType?: string; type?: string };
-export type WallPost = {
+export type WallPost = { recommendationBatchId?: string;
   reactorPreviews?: User[];
   privateShareCount?: number;
   postType?: string;
