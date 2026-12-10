@@ -1,5 +1,5 @@
 import { useScreenActive } from './RetainedTabs';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
@@ -9,25 +9,33 @@ import { colors } from '../theme';
 import { isSeenVideo, seenDuration, seenMediaSource } from '../utils/seenPresentation';
 import type { SeenMedia as Media } from '../types';
 
-function SeenVideo({ uri, active, cover, duration }: { uri: string; active: boolean; cover: boolean; duration?: number }) {
+function SeenVideo({ uri, active, cover, duration, onComplete }: { uri: string; active: boolean; cover: boolean; duration?: number; onComplete?: (durationMs: number, watchedMs?: number) => void }) {
   const [muted, setMuted] = useState(cover);
   const player = useVideoPlayer(uri, (video) => { video.loop = cover; video.muted = cover; });
+  const watchedSeconds = useRef(new Set<number>());
   useEffect(() => { player.muted = muted; }, [muted, player]);
   useEffect(() => { if (active && cover) player.play(); else player.pause(); }, [active, cover, player]);
+  useEffect(() => {
+    if (!onComplete || !active) return;
+    player.timeUpdateEventInterval = .5;
+    const time = player.addListener('timeUpdate', event => { if (player.playing) watchedSeconds.current.add(Math.floor(event.currentTime)); });
+    const end = player.addListener('playToEnd', () => onComplete(Math.round(player.duration * 1000), watchedSeconds.current.size * 1000));
+    return () => { time.remove(); end.remove(); };
+  }, [player, active, onComplete]);
   return <View style={StyleSheet.absoluteFill}>
     <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={!cover} />
     {cover ? <><Pressable accessibilityLabel={muted ? 'Unmute cover video' : 'Mute cover video'} accessibilityState={{ selected: !muted }} onPress={() => setMuted(!muted)} style={s.sound}><Ionicons name={muted ? 'volume-mute' : 'volume-high'} size={14} color="#fff" /></Pressable>{duration ? <View style={s.duration}><Ionicons name="play" size={8} color="#fff" /><Text style={s.durationText}>{seenDuration(duration)}</Text></View> : null}</> : null}
   </View>;
 }
 
-export function SeenMedia({ media, active = true, cover = false }: { media?: Media; active?: boolean; cover?: boolean }) {
+export function SeenMedia({ media, active = true, cover = false, onComplete }: { media?: Media; active?: boolean; cover?: boolean; onComplete?: (durationMs: number, watchedMs?: number) => void }) {
   const screenActive = useScreenActive(); active = active && screenActive;
   const uri = resolveMediaUrl(seenMediaSource(media));
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [uri]);
   if (!uri || failed) return <View style={[StyleSheet.absoluteFill, s.fallback]}><Ionicons name="eye-outline" color={colors.blue} size={30} /></View>;
   // Do not allocate a native video player for every offscreen chapter in a feed.
-  if (isSeenVideo(media)) return active ? <SeenVideo key={uri} uri={uri} active={active} cover={cover} duration={media?.durationSeconds || media?.duration} /> : <View style={[StyleSheet.absoluteFill, s.fallback]}><Ionicons name="play-circle-outline" color={colors.blue} size={30} /></View>;
+  if (isSeenVideo(media)) return active ? <SeenVideo key={uri} uri={uri} active={active} cover={cover} duration={media?.durationSeconds || media?.duration} onComplete={onComplete} /> : <View style={[StyleSheet.absoluteFill, s.fallback]}><Ionicons name="play-circle-outline" color={colors.blue} size={30} /></View>;
   return <Image accessibilityLabel="Seen cover" onError={() => setFailed(true)} source={{ uri }} resizeMode="cover" style={StyleSheet.absoluteFill} />;
 }
 

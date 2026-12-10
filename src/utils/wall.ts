@@ -16,7 +16,7 @@ export const wallNeeds = [
 export const wallTopics = ['Meet people', 'Housing', 'Kids & Family', 'Places', 'Food', 'Travel', 'Work', 'Wellness', 'Learning', 'Lifestyle', 'Services', 'Community'];
 export const wallTopicOptions = wallTopics.map(label => ({ label, key: label.toLowerCase().replace(' & ', '_').replaceAll(' ', '_') }));
 export type WallFilters = { selected: string[]; location: string; scope: string; sort: string; q: string };
-export const initialWallFilters: WallFilters = { selected: [], location: '', scope: 'worldwide', sort: 'recent', q: '' };
+export const initialWallFilters: WallFilters = { selected: [], location: '', scope: 'worldwide', sort: 'popular', q: '' };
 export function wallQuery(filters: WallFilters, page = 1) {
   const params = new URLSearchParams({ page: String(page), limit: '20', matchMode: 'any', sort: filters.sort, scope: filters.scope });
   const selected = wallNeeds.filter(item => filters.selected.includes(item.key));
