@@ -1,9 +1,10 @@
+import { SeenEye } from './SeenEye';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme';
 
 export function ScreenState({ action = 'Retry', fill = true, icon = 'alert-circle-outline', loading = false, message, onPress, title }: { action?: string; fill?: boolean; icon?: keyof typeof Ionicons.glyphMap; loading?: boolean; message?: string; onPress?: () => void; title: string }) {
-  return <View style={[styles.wrap, fill && styles.fill]}>{loading ? <ActivityIndicator color={colors.blue} /> : <Ionicons name={icon} color={colors.blue} size={34} />}<Text style={styles.title}>{title}</Text>{message ? <Text style={styles.message}>{message}</Text> : null}{onPress ? <Pressable accessibilityRole="button" onPress={onPress} style={styles.button}><Text style={styles.buttonText}>{action}</Text></Pressable> : null}</View>;
+  return <View style={[styles.wrap, fill && styles.fill]}>{loading ? <ActivityIndicator color={colors.blue} /> : icon === 'eye' || icon === 'eye-outline' ? <SeenEye color={colors.blue} size={34} /> : <Ionicons name={icon} color={colors.blue} size={34} />}<Text style={styles.title}>{title}</Text>{message ? <Text style={styles.message}>{message}</Text> : null}{onPress ? <Pressable accessibilityRole="button" onPress={onPress} style={styles.button}><Text style={styles.buttonText}>{action}</Text></Pressable> : null}</View>;
 }
 
 export function SkeletonRows({ count = 4 }: { count?: number }) {

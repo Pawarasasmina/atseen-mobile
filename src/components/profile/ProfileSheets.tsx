@@ -1,12 +1,13 @@
+import { ProfileConnectionsScreen } from './ProfileConnectionsScreen';
 import { StoryEditorOverlays } from '../StoryEditorOverlays';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useEvent } from 'expo';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { colors } from '../../theme';
 import { api, resolveMediaUrl } from '../../services/api';
-import type { Dream, PageInfo, ProfilePhoto, UnifiedProfile, User } from '../../types';
+import type { Dream, ProfilePhoto, UnifiedProfile, User } from '../../types';
 import { Avatar } from '../Avatar';
 import { IconButton, ProfileImage } from './ProfilePrimitives';
 import { userName } from '../../utils/format';
@@ -71,13 +72,10 @@ function ProfileFormFields({ kind, profile, dream, onClose, onSaved }: ProfileFo
     {error ? <Text accessibilityRole="alert" style={s.error}>{error}</Text> : null}<Pressable accessibilityRole="button" disabled={busy} onPress={() => run()} style={[s.save, busy && s.disabled]}>{busy ? <ActivityIndicator color={colors.bg} /> : <Text style={s.saveText}>Save</Text>}</Pressable>{kind === 'status' ? <Pressable disabled={busy} onPress={() => run(true)} style={s.clear}><Text style={s.detail}>Clear current status</Text></Pressable> : null}
   </ScrollView></ProfileSheet>;
 }
-export function ConnectionsSheet({ type, onClose, onOpen }: { type: string; onClose: () => void; onOpen: (user: User) => void }) {
-  const [items, setItems] = useState<User[]>([]), [paging, setPaging] = useState<PageInfo | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  const locked = useRef(false);
-  const load = async (page = 1) => { if (locked.current) return; locked.current = true; setBusy(true); setError(''); try { const result = await api.getProfileConnections(type, page); setItems((old) => page === 1 ? result.accounts : [...old, ...result.accounts]); setPaging(result.pagination); } catch (e) { setError(e instanceof Error ? e.message : 'Could not load connections.'); } finally { locked.current = false; setBusy(false); } };
-  useEffect(() => { load(); }, [type]);
-  return <ProfileSheet title={type === 'seen-by' ? 'Seen by' : type === 'followers' ? 'Followers' : 'Following'} onClose={onClose}>{error ? <SheetRow title={error} detail="Tap to retry" onPress={() => load(paging ? paging.page + 1 : 1)} /> : null}<FlatList data={items} keyExtractor={(u) => String(u.id || u._id)} style={s.list} renderItem={({ item }) => <Pressable onPress={() => onOpen(item)} style={s.person}><Avatar size={38} user={item} /><View style={s.flex}><Text style={s.rowTitle}>{userName(item)}</Text><Text style={s.detail}>@{item.username}</Text></View></Pressable>} onEndReached={() => { if (paging?.hasMore && !error) load(paging.page + 1); }} ListEmptyComponent={!busy && !error ? <Text style={s.empty}>No accounts yet.</Text> : undefined} ListFooterComponent={busy ? <ActivityIndicator color={colors.blue} style={s.clear} /> : undefined} /></ProfileSheet>;
+export function ConnectionsSheet(props: ComponentProps<typeof ProfileConnectionsScreen>) {
+  return <ProfileConnectionsScreen {...props} />;
 }
+
 function VideoPlayer({ uri, framing }: { uri: string; framing?: import('../../utils/storyEditor').StoryEditorData['transform'] }) {
   const [frameSize, setFrameSize] = useState({ width: 375, height: 667 });
   const player = useVideoPlayer(resolveMediaUrl(uri), (value) => { value.play(); });

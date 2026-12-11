@@ -1,3 +1,4 @@
+import { SeenEye } from '../SeenEye';
 ﻿import { useRef, useState } from 'react';
 import { Alert, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
@@ -40,7 +41,7 @@ export function ProfileWallPreview({ post, session, onUpdate, onComments, openWe
   const lifecycle = (action: 'bump' | 'resolution', payload = {}) => run(() => api.wallPostAction(id, action, payload));
   return <View style={s.post}>
     <View style={s.author}><Avatar size={38} user={post.author || post.creator} /><Text style={s.authorName}>{isOwner ? 'You' : post.author?.name || post.creator?.name || 'Member'}</Text></View>
-    <View style={s.metadata}><Text numberOfLines={1} style={s.meta}><Text style={s.category}>{post.postType || contexts[post.context || ''] || post.context || 'Note'}</Text>{[relativeTime(post.createdAt), post.location?.split(',')[0]].filter(Boolean).map(value => ` · ${value}`).join('')}</Text><View accessibilityLabel={post.viewCount === undefined ? 'View count unavailable' : `${post.viewCount} views`} style={s.views}><Feather name="eye" size={11} color={colors.faint} /><Text style={s.meta}>{post.viewCount === undefined ? '—' : compact(post.viewCount)}</Text></View><IconButton label="Note options" icon="more-horizontal" onPress={() => setMenu('options')} size={14} /></View>
+    <View style={s.metadata}><Text numberOfLines={1} style={s.meta}><Text style={s.category}>{post.postType || contexts[post.context || ''] || post.context || 'Note'}</Text>{[relativeTime(post.createdAt), post.location?.split(',')[0]].filter(Boolean).map(value => ` · ${value}`).join('')}</Text><View accessibilityLabel={post.viewCount === undefined ? 'View count unavailable' : `${post.viewCount} views`} style={s.views}><SeenEye size={11} color={colors.faint} /><Text style={s.meta}>{post.viewCount === undefined ? '—' : compact(post.viewCount)}</Text></View><IconButton label="Note options" icon="more-horizontal" onPress={() => setMenu('options')} size={14} /></View>
     {post.price != null ? <Text style={s.price}>{post.currency} {post.price}</Text> : null}
     <Pressable onPress={() => onComments(post)}><Text style={s.text}>{post.text}</Text></Pressable>
     {post.media?.map((media, index) => <View key={media.id || index} style={s.media}>{/audio/i.test(media.type || media.mediaType || '') ? <SeenAudio active uri={media.url || media.secureUrl || ''} /> : <SeenMedia active={false} media={{ ...media, mediaType: media.type || media.mediaType }} />}</View>)}

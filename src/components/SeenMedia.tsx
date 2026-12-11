@@ -1,3 +1,4 @@
+import { SeenEye } from './SeenEye';
 import { useScreenActive } from './RetainedTabs';
 import { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -33,7 +34,7 @@ export function SeenMedia({ media, active = true, cover = false, onComplete }: {
   const uri = resolveMediaUrl(seenMediaSource(media));
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [uri]);
-  if (!uri || failed) return <View style={[StyleSheet.absoluteFill, s.fallback]}><Ionicons name="eye-outline" color={colors.blue} size={30} /></View>;
+  if (!uri || failed) return <View style={[StyleSheet.absoluteFill, s.fallback]}><SeenEye color={colors.blue} size={30} /></View>;
   // Do not allocate a native video player for every offscreen chapter in a feed.
   if (isSeenVideo(media)) return active ? <SeenVideo key={uri} uri={uri} active={active} cover={cover} duration={media?.durationSeconds || media?.duration} onComplete={onComplete} /> : <View style={[StyleSheet.absoluteFill, s.fallback]}><Ionicons name="play-circle-outline" color={colors.blue} size={30} /></View>;
   return <Image accessibilityLabel="Seen cover" onError={() => setFailed(true)} source={{ uri }} resizeMode="cover" style={StyleSheet.absoluteFill} />;

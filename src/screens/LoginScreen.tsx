@@ -1,3 +1,4 @@
+import { SeenEye } from '../components/SeenEye';
 import { useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -20,7 +21,7 @@ export function LoginScreen({ onAuthenticated, onBack, onCreate, initialIdentifi
   const forgot = () => run(async () => { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier.trim())) throw new Error('Enter your account email in the first field, then tap Forgot password again.'); await api.forgotPassword(identifier); setMessage('If an account exists for that email, a reset link has been sent.'); });
   return <SafeAreaView style={s.safe}><KeyboardAvoidingView style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body}>
     {onBack ? <Pressable accessibilityRole="button" accessibilityLabel="Back" disabled={busy} onPress={onBack} style={s.back}><Ionicons name="chevron-back" color="#FFFFFF9E" size={22} /></Pressable> : null}
-    <View style={s.brand}><Ionicons name="eye" size={42} color="#9CCBFF" /><Text style={s.wordmark}><Text style={s.blue}>@</Text>seen</Text><Text style={s.tagline}>Real people. Real worlds.</Text></View>
+    <View style={s.brand}><SeenEye size={42} color="#9CCBFF" /><Text style={s.wordmark}><Text style={s.blue}>@</Text>seen</Text><Text style={s.tagline}>Real people. Real worlds.</Text></View>
     <View style={s.form}><TextInput accessibilityLabel="Email or phone" editable={!busy} autoCapitalize="none" autoCorrect={false} autoComplete="username" textContentType="username" placeholder="Email or phone" placeholderTextColor="#FFFFFF66" value={identifier} onChangeText={setIdentifier} style={s.input} />
       <TextInput accessibilityLabel="Password" editable={!busy} autoCapitalize="none" autoComplete="current-password" textContentType="password" secureTextEntry placeholder="Password" placeholderTextColor="#FFFFFF66" value={password} onChangeText={setPassword} onSubmitEditing={submit} style={s.input} />
       {needsCode ? <TextInput accessibilityLabel="Authenticator code" editable={!busy} value={code} onChangeText={setCode} keyboardType="number-pad" maxLength={6} placeholder="Six-digit authenticator code" placeholderTextColor="#FFFFFF66" style={s.input} /> : null}

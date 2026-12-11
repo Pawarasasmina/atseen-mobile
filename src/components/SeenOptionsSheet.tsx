@@ -1,3 +1,4 @@
+import { SeenEye } from './SeenEye';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,7 +20,7 @@ const reportReasons = ['SPAM', 'FALSE_INFORMATION', 'HARASSMENT', 'HATE', 'NUDIT
 function MenuIcon({ icon, color }: { icon: string; color: string }) {
   if (icon === 'map-pin') return <Svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round"><Path d="M12 17v5M5 9l7-7 7 7-2 1v4l2 3H5l2-3v-4z" /></Svg>;
   if (icon === 'plus-circle') return <Svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.7} strokeLinecap="round"><Circle cx={12} cy={12} r={9} strokeDasharray="4 3" /><Path d="M12 8.5v7M8.5 12h7" /></Svg>;
-  if (icon === 'eye') return <Svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.7}><Path d="M2 12C5.3 7.8 18.7 7.8 22 12 18.7 16.2 5.3 16.2 2 12z" /><Circle cx={12} cy={12} r={2.6} fill={color} stroke="none" /></Svg>;
+  if (icon === 'eye') return <SeenEye size={15} color={color} />;
   return <Feather name={icon as keyof typeof Feather.glyphMap} size={15} color={color} />;
 }
 

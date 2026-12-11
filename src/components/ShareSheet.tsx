@@ -1,3 +1,4 @@
+import { SeenEye } from './SeenEye';
 import { hydrateProfileStatuses } from '../utils/profileStatus';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, AppState, DeviceEventEmitter, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
@@ -83,7 +84,7 @@ export function ShareSheet({ accessToken, item, visible, onClose, contentType = 
           <Text style={s.heading}>Share</Text><Text style={s.section}>HOW IT LOOKS IN A CHAT</Text>
           <View accessibilityLabel={`Chat preview: ${title}, ${contentType === 'world' ? `a World by ${author}` : `a Seen by ${author}`}`} style={[s.preview, { width: Math.min(300, width - 76) }]}>
             <LinearGradient colors={['#22314A', '#121923']} style={s.previewMedia}><View style={s.previewAvatar}><Avatar user={item.creator} size={70} /></View></LinearGradient>
-            <View style={s.previewCopy}><Text style={s.previewTitle}>{title}</Text><Text style={s.previewSubtitle}>{contentType === 'world' ? `a World by ${author} — step inside` : `a Seen by ${author}`}</Text><View style={s.previewDomain}><Feather name="eye" size={12} color={colors.faint} /><Text style={s.domain}>{domain}</Text></View></View>
+            <View style={s.previewCopy}><Text style={s.previewTitle}>{title}</Text><Text style={s.previewSubtitle}>{contentType === 'world' ? `a World by ${author} — step inside` : `a Seen by ${author}`}</Text><View style={s.previewDomain}><SeenEye size={12} color={colors.faint} /><Text style={s.domain}>{domain}</Text></View></View>
           </View>
           {storyConfirm ? <View style={s.storyConfirmation}><Text style={s.section}>SHARE TO YOUR STORY</Text><Text style={s.previewSubtitle}>Share this Seen to your story for everyone who can view it.</Text><View style={s.storyActions}><Pressable disabled={Boolean(pending)} onPress={() => setStoryConfirm(false)} style={s.cancel}><Text style={s.cancelText}>Cancel</Text></Pressable><Pressable disabled={Boolean(pending)} style={s.send} onPress={() => run('story', async () => { await api.shareSeenAsStory(id, accessToken); void refreshEngagement(); setStoryConfirm(false); setNotice('Added to your story.'); })}>{pending === 'story' ? <ActivityIndicator color={colors.bg} /> : <Text style={s.sendText}>Share to story</Text>}</Pressable></View></View> : <>
             <Text style={[s.section, s.recipientHeading]}>SEND IN @SEEN</Text>

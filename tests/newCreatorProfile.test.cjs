@@ -28,6 +28,9 @@ test('fresh Creator account renders all profile tools even when legacy profile f
     if (id === '../services/api') return { api, resolveMediaUrl: x => x, WEB_BASE_URL: 'https://example.test' };
     if (id === '../utils/professionalAccount') return util;
     if (id === '../utils/creatorPreview') return { creatorPreviewSession: { read: () => false } };
+    if (id === '../components/FirstTimeHints') return { useFirstTimeHintsBlocked() {} };
+    if (id === '../components/ProfileContentSection') return { ProfileContentSection: ({ listHeader, ...props }) => React.createElement('ProfileContentSection', props, listHeader) };
+    if (id === '../components/profile/ProfileContentSection') return { ProfileContentSection: ({ listHeader, ...props }) => React.createElement('ProfileContentSection', props, listHeader) };
     if (id === '../components/RetainedTabs') return { useScreenVisible: () => true };
     if (id === '../utils/profileAvatar') return { profileAvatarWorld: () => null };
     if (id === '../utils/ownProfile') return { profileGiftPreviews: () => [], profileStatusText: () => 'At seen', visibleProfileSeen: () => [] };
