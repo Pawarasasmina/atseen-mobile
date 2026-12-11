@@ -1,3 +1,4 @@
+import { useNativeNavigation } from '../NativeNavigation';
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { AppState, Image, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
@@ -13,15 +14,16 @@ import { activeLibraryMembership, libraryMembershipDetail } from '../../utils/li
 import { WorldMembershipFlow } from './WorldMembershipFlow';
 
 type ViewName = 'menu' | 'library' | 'thanks' | 'thank' | 'friends';
-type Props = { onClose: () => void; onSettings: () => void; onArchive: () => void; onWallet: () => void; onOpenPublication: (item: ExperiencePublication) => void; openWeb: (path: string) => void; onSaved: () => void };
+type Props = { initialView?: ViewName; onClose: () => void; onSettings: () => void; onArchive: () => void; onWallet: () => void; onOpenPublication: (item: ExperiencePublication) => void; openWeb: (path: string) => void; onSaved: () => void };
 type Icon = ComponentProps<typeof Feather>['name'];
 function MenuRow({ title, detail, icon, filled, onPress, last }: { title: string; detail: string; icon: Icon; filled?: boolean; onPress: () => void; last?: boolean }) {
   return <Pressable accessibilityRole="button" onPress={onPress} style={[s.row, !last && s.divider]}><View style={s.icon}>
     {filled ? <Svg width={18} height={18} viewBox="0 0 24 24"><Path d="M5 3h14v19l-7-5-7 5V3Z" fill="#9CCBFF" /></Svg> : icon === 'dollar-sign' ? <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="#FFF" strokeWidth={1.8} strokeLinecap="round"><Path d="M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0ZM12 7.5v9M9.2 15.2c.6.8 1.6 1.3 2.8 1.3 1.7 0 3-.9 3-2.2 0-2.9-5.6-1.5-5.6-4.3 0-1.2 1.2-2.1 2.6-2.1 1.1 0 2 .4 2.6 1.1" /></Svg> : <Feather name={icon} size={18} color="#FFF" />}
     </View><View style={s.copy}><Text style={s.rowTitle}>{title}</Text><Text style={s.detail}>{detail}</Text></View><Feather name="chevron-right" size={14} color="rgba(255,255,255,.4)" /></Pressable>;
 }
-export function YourThingsSheet({ onClose, onSettings, onArchive, onWallet, onOpenPublication, openWeb, onSaved }: Props) {
-  const [view, setView] = useState<ViewName>('menu'), [selectedThanks, setSelectedThanks] = useState<GiftThanks | null>(null);
+export function YourThingsSheet({ onClose, onSettings, onArchive, onWallet, onOpenPublication, openWeb, onSaved, initialView = 'menu' }: Props) {
+  const [showFriends, setShowFriends] = useState(false);
+  const [view, setView] = useState<ViewName>(initialView), [selectedThanks, setSelectedThanks] = useState<GiftThanks | null>(null);
   const [membershipId, setMembershipId] = useState<string | null>(null);
   const [libraryVersion, setLibraryVersion] = useState(0);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -39,6 +41,7 @@ export function YourThingsSheet({ onClose, onSettings, onArchive, onWallet, onOp
     <View style={s.header}>{view !== 'menu' && view !== 'library' ? <Pressable accessibilityRole="button" accessibilityLabel="Back to Your things" disabled={busy} onPress={() => change(view === 'thank' ? 'thanks' : 'menu')} style={s.back}><Feather name="arrow-left" size={20} color="#FFF" /></Pressable> : null}<Text accessibilityRole="header" style={s.title}>{title}</Text></View>
     {view === 'menu' ? <>
       <MenuRow title="Library" detail="What you own and your Worlds" icon="bookmark" filled onPress={() => change('library')} />
+      <MenuRow title="Saved" detail="Places, people, posts and more" icon="heart" onPress={() => void openWeb('/saved')} />
       <MenuRow title="Thanks" detail={thanksDetail} icon="heart" onPress={() => change('thanks')} />
       <MenuRow title="Archive" detail={archiveDetail} icon="archive" onPress={onArchive} />
       <MenuRow title="Wallet" detail={walletDetail} icon="dollar-sign" onPress={onWallet} />
@@ -46,7 +49,7 @@ export function YourThingsSheet({ onClose, onSettings, onArchive, onWallet, onOp
       <MenuRow title="Settings" detail="Account & privacy" icon="settings" onPress={onSettings} last />
       {wallet.error || archive.error ? <Feedback error={[wallet.error, archive.error].filter(Boolean).join('\n')} retry={() => { void wallet.reload(); void archive.reload(); }} /> : null}
     </> : view === 'library' ? <OwnerLibrary key={libraryVersion} onOpen={onOpenPublication} onManage={setMembershipId} />
-      : view === 'friends' ? <BringFriends run={run} openWeb={openWeb} />
+      : view === 'friends' ? <BringFriends run={run} showAll={showFriends} onShowAll={() => setShowFriends(true)} />
       : view === 'thanks' ? <><Feedback loading={thanks.loading} error={thanks.error} retry={() => void thanks.reload()} />{!thanks.loading && !thanks.error && !thanks.data?.length ? <Text style={shared.paragraph}>When a creator thanks you for a gift, it stays here.</Text> : null}{!thanks.error ? thanks.data?.map((item, index) => {
         const actor = item.relatedCreator || item.actor || {}, image = item.metadata?.giftImageUrl || item.giftImageUrl || item.gift?.imageUrl;
         return <Pressable key={item.id || item._id || index} accessibilityRole="button" style={[s.row, s.divider]} onPress={() => { setSelectedThanks(item); change('thank'); }}><Avatar user={{ ...actor, avatar: actor.avatarUrl || actor.avatar }} size={38} /><View style={s.copy}><Text style={s.rowTitle}>{actor.name || actor.displayName || 'Creator'}</Text><Text style={s.detail}>{item.preview || item.message || item.title || 'Thank you for your gift'}</Text></View>{image ? <Image source={{ uri: resolveMediaUrl(image) }} resizeMode="contain" style={{ width: 38, height: 38 }} /> : <Feather name="gift" size={18} color="#9CCBFF" />}</Pressable>;
@@ -79,19 +82,21 @@ function OwnerLibrary({ onOpen, onManage }: { onOpen: (item: ExperiencePublicati
     {!owned.loading && !memberships.loading && !owned.error && !memberships.error && !items.length && !worlds.length ? <Text style={shared.paragraph}>What you unlock lives here forever. Worlds you join appear here while your membership is active.</Text> : null}
   </View>;
 }
-function BringFriends({ run, openWeb }: { run: (action: () => Promise<void>) => Promise<void>; openWeb: (path: string) => void }) {
+function BringFriends({ run, showAll, onShowAll }: { run: (action: () => Promise<void>) => Promise<void>; showAll: boolean; onShowAll: () => void }) {
   const resource = useSettingsResource(api.getOwnerInvitations);
   const data = resource.data, count = data?.joinedCount || 0;
   return <><Feedback loading={resource.loading} error={resource.error} retry={() => void resource.reload()} />{data && !resource.error ? <>
     <View style={s.friends}>{Array.from({ length: 3 }, (_, index) => data.friends[index] ? <View key={data.friends[index].id} style={{ alignItems: 'center', gap: 6 }}><Avatar user={data.friends[index]} size={56} /><Text style={s.detail}>{(data.friends[index].name || data.friends[index].username || 'Friend').split(' ')[0]}</Text></View> : <View key={index} style={s.placeholder}><Feather name="plus" size={24} color="#9CCBFF" /></View>)}</View>
+    {showAll ? data.friends.map(friend => <View key={friend.id} style={s.row}><Avatar user={friend} size={38} /><Text style={s.rowTitle}>{friend.name || friend.username || 'Friend'}</Text></View>) : null}
     <Text style={[s.title, { textAlign: 'center', marginTop: 20 }]}>{data.ringEarned || count >= 3 ? 'Your gold ring is on' : `${3 - count} more ${3 - count === 1 ? 'friend' : 'friends'} and a gold ring`}</Text><Text style={[shared.paragraph, { textAlign: 'center' }]}>Invite the people you want here. When three join, a gold ring appears on your photo.</Text>
     <Button title="Send an invite" primary disabled={!data.code} onPress={() => void run(async () => { await Share.share({ message: `Join me on @seen: ${WEB_BASE_URL}/invite/${encodeURIComponent(data.code)}` }); })} />
-    <Text style={[s.detail, { textAlign: 'center', marginTop: 14 }]}>Only you see who joined with your invite.</Text>{count > 0 ? <Button title={`See all (${count})`} onPress={() => openWeb('/invitations')} /> : null}
+    <Text style={[s.detail, { textAlign: 'center', marginTop: 14 }]}>Only you see who joined with your invite.</Text>{count > 0 ? <Button title={`See all (${count})`} onPress={onShowAll} /> : null}
   </> : null}</>;
 }
-function ThanksDetail({ item, openWeb }: { item: GiftThanks; openWeb: (path: string) => void }) {
+function ThanksDetail({ item, openWeb: _openWeb }: { item: GiftThanks; openWeb: (path: string) => void }) {
+  const { openAppLink: openWeb, nativeDestination } = useNativeNavigation();
   const actor = item.relatedCreator || item.actor || {}, image = item.metadata?.giftImageUrl || item.giftImageUrl || item.gift?.imageUrl;
-  return <View style={{ alignItems: 'center', paddingTop: 16 }}><Avatar user={{ ...actor, avatar: actor.avatarUrl || actor.avatar }} size={64} /><Text style={[s.title, { marginTop: 14 }]}>{actor.name || actor.displayName || 'Creator'} thanked you</Text>{image ? <Image source={{ uri: resolveMediaUrl(image) }} resizeMode="contain" style={{ width: 100, height: 100, marginTop: 20 }} /> : null}<Text style={[shared.paragraph, { textAlign: 'center' }]}>{item.message || item.preview || item.title || 'Thank you for your gift'}</Text>{actor.username ? <Button title="View creator profile" onPress={() => openWeb(`/profile/${encodeURIComponent(actor.username!)}`)} /> : null}<Text style={s.detail}>Kept in Your things › Thanks</Text></View>;
+  return <View style={{ alignItems: 'center', paddingTop: 16 }}><Avatar user={{ ...actor, avatar: actor.avatarUrl || actor.avatar }} size={64} /><Text style={[s.title, { marginTop: 14 }]}>{actor.name || actor.displayName || 'Creator'} thanked you</Text>{image ? <Image source={{ uri: resolveMediaUrl(image) }} resizeMode="contain" style={{ width: 100, height: 100, marginTop: 20 }} /> : null}<Text style={[shared.paragraph, { textAlign: 'center' }]}>{item.message || item.preview || item.title || 'Thank you for your gift'}</Text>{actor.username ? <Button title="View creator profile" onPress={() => openWeb(`/profile/${encodeURIComponent(actor.username!)}`)} /> : null}<Text style={s.detail}>Kept in Your things › Thanks</Text>{nativeDestination}</View>;
 }
 const s = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 10 }, title: { color: '#FFF', fontSize: 20, fontWeight: '700', lineHeight: 24, letterSpacing: -.3 }, back: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },

@@ -10,7 +10,7 @@ function compile(file, mocks = {}, suffix = '') {
   const exports = {};
   const source = fs.readFileSync(path.join(__dirname, '../src', file), 'utf8') + suffix;
   const js = ts.transpileModule(source, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  new Function('require', 'exports', js)(id => id === 'react' || id === 'react/jsx-runtime' ? require(id) : mocks[id] || new Proxy({}, { get: (_, key) => key === '__esModule' ? true : String(key) }), exports);
+  new Function('require', 'exports', js)(id => id === 'react' || id === 'react/jsx-runtime' ? require(id) : mocks[id] || (id.endsWith('/NativeNavigation') ? require('./helpers/nativeNavigation.cjs').nativeNavigationStub : null) || new Proxy({}, { get: (_, key) => key === '__esModule' ? true : String(key) }), exports);
   return exports;
 }
 const native = { ...Object.fromEntries(['View', 'Text', 'Pressable', 'Image', 'Modal', 'ScrollView', 'TextInput', 'RefreshControl', 'ActivityIndicator', 'KeyboardAvoidingView', 'Switch'].map(name => [name, name])),

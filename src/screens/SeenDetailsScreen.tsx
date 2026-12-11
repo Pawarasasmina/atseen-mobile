@@ -1,7 +1,7 @@
 import { PublicProfileScreen } from './PublicProfileScreen';
 import { SeenEye } from '../components/SeenEye';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, DeviceEventEmitter, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -107,6 +107,7 @@ export function SeenDetailsScreen({ initialSeen, onClose, onFeedUpdate, session 
   const [creatorProfile, setCreatorProfile] = useState<NonNullable<Seen['creator']> | null>(null);
   const id = seenId(initialSeen);
   const [seen, setSeen] = useState<Seen | null>(initialSeen || null);
+  useEffect(() => { const sub = DeviceEventEmitter.addListener('seen:updated', (next: Seen) => { if (seenId(next) === id) setSeen(old => ({ ...old, ...next })); }); return () => sub.remove(); }, [id]);
   const [engagement, setEngagement] = useState<Engagement>(initialSeen?.engagement || emptyEngagement);
   const [loading, setLoading] = useState(!initialSeen);
   const [error, setError] = useState('');

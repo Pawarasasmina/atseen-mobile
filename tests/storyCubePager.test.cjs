@@ -10,7 +10,7 @@ function compile(file, mocks = {}, suffix = '') {
   const exports = {};
   const source = fs.readFileSync(path.join(__dirname, '../src', file), 'utf8') + suffix;
   const compiled = ts.transpileModule(source, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  new Function('require', 'exports', compiled)(id => mocks[id] || require(id), exports);
+  new Function('require', 'exports', compiled)(id => mocks[id] || (id.endsWith('/NativeNavigation') ? require('./helpers/nativeNavigation.cjs').nativeNavigationStub : null) || require(id), exports);
   return exports;
 }
 const cube = compile('utils/storyCube.ts');

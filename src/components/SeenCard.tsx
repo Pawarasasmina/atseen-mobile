@@ -1,11 +1,12 @@
+import { useNativeNavigation } from './NativeNavigation';
 import { SeenEye } from './SeenEye';
 import { useSeenRecommendationTracking } from './useSeenRecommendationTracking';
 import { HintAnchor } from './FirstTimeHints';
 import { useScreenActive } from './RetainedTabs';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, DeviceEventEmitter, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, DeviceEventEmitter, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { api, getCurrentViewerId, resolveMediaUrl, WEB_BASE_URL } from '../services/api';
+import { api, getCurrentViewerId, resolveMediaUrl } from '../services/api';
 import { colors } from '../theme';
 import { compact, relativeTime, userName } from '../utils/format';
 import { orderedChapters, seenId, seenMediaSource, seenReadMinutes } from '../utils/seenPresentation';
@@ -21,16 +22,14 @@ import { quickSeenReactions } from '../utils/seenReactions';
 import { hideSeenArrows, showSeenArrows, seenArrowsVisible, subscribeSeenArrows } from '../utils/seenArrowVisibility';
 import type { Engagement, Seen, SeenBlock } from '../types';
 
-async function openLink(url: string) {
-  if (!/^https?:\/\//i.test(url)) return;
-  try { await Linking.openURL(url); } catch { Alert.alert('Could not open link', 'Please try again.'); }
-}
+
 function ChapterBlock({ block, active, id, chapterId, accessToken }: { block: SeenBlock; active: boolean; id: string; chapterId: string; accessToken: string }) {
+  const { openAppLink, nativeDestination } = useNativeNavigation();
   const type = String(block.type || 'TEXT').toUpperCase();
   const uri = seenMediaSource(block.media) || block.url || '';
   if (['IMAGE', 'PHOTO', 'VIDEO'].includes(type)) return uri ? <View style={[s.blockMedia, block.media?.width && block.media?.height ? { aspectRatio: block.media.width / block.media.height } : null]}><SeenMedia media={block.media || { url: uri, mediaType: type }} active={active} /></View> : null;
   if (['AUDIO', 'VOICE'].includes(type)) return uri ? <SeenAudio uri={uri} active={active} /> : null;
-  if (type === 'LINK') return block.url ? <Pressable accessibilityRole="link" onPress={() => openLink(block.url!)} style={s.next}><Ionicons name="link-outline" color={colors.blue} size={18} /><Text style={s.linkText}>{block.label || block.url}</Text></Pressable> : null;
+  if (type === 'LINK') return block.url ? <Pressable accessibilityRole="link" onPress={() => openAppLink(block.url!)} style={s.next}><Ionicons name="link-outline" color={colors.blue} size={18} /><Text style={s.linkText}>{block.label || block.url}</Text>{nativeDestination}</Pressable> : null;
   if (type === 'POLL') return <SeenPoll id={id} chapterId={chapterId} block={block} active={active} accessToken={accessToken} />;
   const list = block.metadata?.listItems;
   if (Array.isArray(list) && list.length) return <View>{list.map((item, i) => <Text key={i} style={s.paragraph}>• {String(item)}</Text>)}</View>;
@@ -194,7 +193,7 @@ function SeenCardBody({ accessToken = '', item, viewerId, active = true, onEngag
         return <View key={chapter.stableChapterId || chapter.id || index} style={[s.page, { width }, !renderContent && { height: heights[index + 1] || heights[0] || 520 }]} onLayout={(event) => { if (renderContent) measure(index + 1, event.nativeEvent.layout.height); }}>
         {renderContent ? <>
         <View style={s.chapterKicker}><Text style={s.chapterNumber}>{String(index + 1).padStart(2, '0')}</Text><Text style={s.more}>Chapter {index + 1} of {chapters.length}</Text></View><Text style={s.readerTitle}>{chapter.title || `Chapter ${index + 1}`}</Text><View style={s.accent} />
-        {chapter.locked ? <View style={s.locked}><Ionicons name="lock-closed-outline" size={26} color={colors.blue} /><Text style={s.lockedTitle}>This chapter is locked</Text><Text style={s.paragraph}>Open this Seen to see its access options.</Text><Pressable onPress={() => openLink(`${WEB_BASE_URL}/seen/${id}`)} style={s.next}><Text style={s.linkText}>View access options</Text><Ionicons name="chevron-forward" size={15} color={colors.blue} /></Pressable></View> : (chapter.blocks?.length ? [...chapter.blocks].sort((a, b) => Number(a.order || 0) - Number(b.order || 0)).map((block, i) => <ChapterBlock key={block.id || i} id={id} chapterId={String(chapter.stableChapterId || chapter.id || '')} accessToken={accessToken} block={block} active={screenActive && active && page === index + 1} />) : <Text style={s.paragraph}>This chapter has no content yet.</Text>)}
+        {chapter.locked ? <View style={s.locked}><Ionicons name="lock-closed-outline" size={26} color={colors.blue} /><Text style={s.lockedTitle}>This chapter is locked</Text><Text style={s.paragraph}>Open this Seen to see its access options.</Text><Pressable onPress={() => onOpen?.(item)} style={s.next}><Text style={s.linkText}>View access options</Text><Ionicons name="chevron-forward" size={15} color={colors.blue} /></Pressable></View> : (chapter.blocks?.length ? [...chapter.blocks].sort((a, b) => Number(a.order || 0) - Number(b.order || 0)).map((block, i) => <ChapterBlock key={block.id || i} id={id} chapterId={String(chapter.stableChapterId || chapter.id || '')} accessToken={accessToken} block={block} active={screenActive && active && page === index + 1} />) : <Text style={s.paragraph}>This chapter has no content yet.</Text>)}
         <Pressable accessibilityRole="button" onPress={() => go(index + 1 < chapters.length ? index + 2 : 0)} style={s.next}><Text style={s.nextLabel}>{index + 1 < chapters.length ? 'NEXT' : 'DONE'}</Text><Text numberOfLines={1} style={s.nextTitle}>{index + 1 < chapters.length ? `${String(index + 2).padStart(2, '0')} · ${chapters[index + 1].title || 'Next chapter'}` : 'Back to overview'}</Text><Ionicons name="chevron-forward" size={14} color={colors.faint} /></Pressable>
         </> : null}
       </View>; })}
@@ -221,12 +220,18 @@ function SeenCardBody({ accessToken = '', item, viewerId, active = true, onEngag
 }
 
 function SeenLongPressMenu({ accessToken, engagement, item, own, visible, onClose, onDismiss, onEngagement, onHide, onMenu, onMoreReactions, onReport, onShare }: { accessToken: string; engagement: Engagement; item: Seen; own: boolean; visible: boolean; onClose: () => void; onDismiss: () => void; onEngagement: (value: Engagement) => void; onHide: (creatorId?: string) => void; onMenu: () => void; onMoreReactions: () => void; onReport: () => void; onShare: () => void }) {
+  const { openAppLink, nativeDestination } = useNativeNavigation();
   const [pending, setPending] = useState('');
   const id = seenId(item), creator = userName(item.creator).split(' ')[0] || 'creator';
   const act = async (key: string) => {
     if (pending) return;
     if (key === 'report') return onReport();
-    if (['edit', 'pin', 'earlier', 'later', 'insights', 'archive', 'delete'].includes(key)) return onMenu();
+    if (key === 'edit') {
+      try { await openAppLink(`/studio/seens/${encodeURIComponent(id)}/edit?from=seen`); }
+      catch (reason) { Alert.alert('Could not open editor', reason instanceof Error ? reason.message : 'Please try again.'); }
+      return;
+    }
+    if (['pin', 'earlier', 'later', 'insights', 'archive', 'delete'].includes(key)) return onMenu();
     if (key === 'share') return onShare();
     setPending(key);
     try {
@@ -246,7 +251,7 @@ function SeenLongPressMenu({ accessToken, engagement, item, own, visible, onClos
     {!own ? <View style={s.contextReactions}>{quickSeenReactions.map((reaction) => <Pressable disabled={Boolean(pending)} key={reaction.key} onPress={() => act(`reaction:${reaction.key}`)}><Text style={s.contextEmoji}>{reaction.icon}</Text></Pressable>)}<Pressable disabled={Boolean(pending)} onPress={onMoreReactions} style={s.contextReactionMore}><Ionicons color={colors.muted} name="add" size={22} /></Pressable></View> : null}
     <View style={s.contextPreview}>{item.coverMedia?.secureUrl || item.coverMedia?.url ? <Image source={{ uri: resolveMediaUrl(item.coverMedia.secureUrl || item.coverMedia.url || '') }} style={s.contextCover} /> : <View style={s.contextCover} />}<View style={s.contextCopy}><Text numberOfLines={2} style={s.contextTitle}>{item.title || 'Untitled Seen'}</Text><Text style={s.contextMeta}>{own ? '' : `${userName(item.creator)} · `}{orderedChapters(item).length} chapters</Text></View></View>
     <View style={s.contextRows}>{rows.map(([key, label, icon], index) => <Pressable disabled={Boolean(pending)} key={key} onPress={() => act(key)} style={[s.contextRow, index === rows.length - 1 && s.contextLast]}><Text style={[s.contextLabel, ['delete','report'].includes(key) && s.contextDanger]}>{label}</Text>{pending === key ? <ActivityIndicator color={colors.blue} size="small" /> : <Ionicons color={['delete','report'].includes(key) ? '#F17878' : colors.muted} name={icon as keyof typeof Ionicons.glyphMap} size={17} />}</Pressable>)}</View>
-  </View></Pressable></Modal>;
+  </View></Pressable>{nativeDestination}</Modal>;
 }
 
 const s = StyleSheet.create({

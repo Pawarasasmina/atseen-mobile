@@ -67,6 +67,10 @@ export type ExperiencePublication = Seen & {
   seriesId?: string | null;
   series?: { id?: string; name?: string } | null;
   residentCount?: number;
+  memberCount?: number;
+  memberPreview?: User[];
+  onlineMemberCount?: number;
+  monthlyIncomeUsd?: number;
   worldSeatCapacity?: number | null;
   planet?: { emoji?: string; faceEmoji?: string; name?: string; priceStars?: number };
   allowDownload?: boolean;
@@ -100,7 +104,7 @@ export type WorldManagement = {
 };
 export type WorldPricing = { currentPrice: number; canChangePrice: boolean; nextPriceChangeAt?: string | null; tiers: { coins: number; available: boolean; locked?: boolean; reason?: string; payout?: { amount: number; currency: string } }[]; copy?: { description?: string; helper?: string } };
 
-export type DiscoverStory = { id: string; mediaUrl?: string; image?: string; thumbnailUrl?: string; mediaType?: string; caption?: string; duration?: number; viewed?: boolean; owner?: User; createdAt?: string; allowReactions?: boolean; allowReplies?: boolean; allowSharing?: boolean; audience?: string; editorMetadata?: import('./utils/storyEditor').StoryEditorData & { sharedCard?: import('./utils/sharedNoteStory').SharedNoteCard; sourceStoryId?: string; }; viewerReaction?: string | null };
+export type DiscoverStory = { id: string; sourceUnavailable?: boolean; mediaUrl?: string; image?: string; thumbnailUrl?: string; mediaType?: string; caption?: string; duration?: number; viewed?: boolean; owner?: User; createdAt?: string; allowReactions?: boolean; allowReplies?: boolean; allowSharing?: boolean; audience?: string; editorMetadata?: import('./utils/storyEditor').StoryEditorData & { sharedCard?: import('./utils/sharedNoteStory').SharedNoteCard; sourceStoryId?: string; }; viewerReaction?: string | null };
 export type DiscoverWorld = { id?: string; title?: string; route?: string; peopleCount?: number; memberCount?: number };
 export type DiscoverPerson = User & {
   recommendationBatchId?: string;

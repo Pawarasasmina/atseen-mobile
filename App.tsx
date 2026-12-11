@@ -1,3 +1,4 @@
+import { NativeNavigationSession, NativeNavigationLogout } from './src/components/NativeNavigation';
 import { FirstTimeHintsProvider } from './src/components/FirstTimeHints';
 import { hasFinishedOnboarding } from './src/utils/onboardingRoute';
 import { offerSavedLogin } from './src/services/savedLogin';
@@ -166,7 +167,7 @@ export default function App() {
   }
 
   return (
-    <SafeAreaProvider>
+    <SafeAreaProvider><NativeNavigationSession.Provider value={session}><NativeNavigationLogout.Provider value={logout}>
       <StatusBar style="light" />
       <NavigationBar style="dark" />
       {session?.accessToken && !hasFinishedOnboarding(session.user) && sessionId !== onboardedUserId ? <OnboardingScreen key={sessionId} session={session} onLogout={logout} onComplete={async (user, ticket) => { if (ticket) { setWelcomeTicket(ticket); setActiveTab('seen'); } const next = { ...session, user }; await authStorage.write(next); setSession(next); setOnboardedUserId(sessionId); }} /> : session?.accessToken ? <FirstTimeHintsProvider key={sessionId} userId={String(session.user.id || session.user._id || session.user.username || 'session')} route={activeTab + ':' + (createIntent || '')} enabled={!createIntent && !ticketVisible}><CallLifecycle session={session}><>
@@ -183,6 +184,6 @@ export default function App() {
         {createIntent === 'experience' ? <CreateExperienceScreen session={session} onClose={() => setCreateIntent(null)} onPublished={() => { setActiveTab('profile'); DeviceEventEmitter.emit('profile:refresh'); }} /> : null}
         {createIntent === 'seen' ? <SeenCreateFlow accessToken={session.accessToken} initialMode={paidSeenFromWorld ? 'ONE_TIME' : null} onClose={() => { setPaidSeenFromWorld(false); setCreateIntent(paidSeenFromWorld ? 'world' : null); }} onPublished={() => { const returnToWorld = paidSeenFromWorld; setPaidSeenFromWorld(false); setCreateIntent(returnToWorld ? 'world' : null); setActiveTab('profile'); }} /> : null}
       </></CallLifecycle></FirstTimeHintsProvider> : authScreen === 'interests' ? <InterestStoryPicker selected={draftInterests} onToggle={id => setDraftInterests(current => { const next = current.includes(id) ? current.filter(item => item !== id) : current.length < 8 ? [...current, id] : current; void preAuthOnboarding.write(next).catch(() => undefined); return next; })} onBack={() => setAuthScreen('welcome')} onContinue={() => setAuthScreen('register')} /> : authScreen === 'register' ? <RegistrationScreen onAuthenticated={setSession} onBack={() => setAuthScreen('interests')} onLogin={() => setAuthScreen('login')} /> : authScreen === 'login' ? <LoginScreen initialIdentifier={loginIdentifier} onAuthenticated={setSession} onBack={() => setAuthScreen('welcome')} onCreate={() => setAuthScreen('interests')} /> : <WelcomeScreen saving={quickLoginBusy} onCreate={() => setAuthScreen('interests')} onLogin={identifier => { void loginFromWelcome(identifier); }} />}
-    </SafeAreaProvider>
+    </NativeNavigationLogout.Provider></NativeNavigationSession.Provider></SafeAreaProvider>
   );
 }

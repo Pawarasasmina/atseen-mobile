@@ -1,3 +1,4 @@
+import { useNativeNavigation } from '../components/NativeNavigation';
 import { ProfileConnectionsScreen } from '../components/profile/ProfileConnectionsScreen';
 import { COIN_IMAGE } from '../components/CoinIcon';
 import { ProfileBusinessDetails } from '../components/profile/ProfileBusinessDetails';
@@ -9,7 +10,7 @@ import { ProfileContentSection } from '../components/profile/ProfileContentSecti
 import { WorldViewerScreen } from './WorldViewerScreen';
 import { ProfileVerifiedBadge } from '../components/profile/ProfileVerifiedBadge';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, BackHandler, FlatList, Image, KeyboardAvoidingView, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, AppState, BackHandler, FlatList, Image, KeyboardAvoidingView, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -24,7 +25,7 @@ import { ProfileImage, SectionHeading } from '../components/profile/ProfilePrimi
 import { ProfileMediaViewer, ProfileSheet, SheetRow } from '../components/profile/ProfileSheets';
 import { SeenDetailsScreen } from './SeenDetailsScreen';
 import { ChatModal } from './MessagesScreen';
-import { api, WEB_BASE_URL } from '../services/api';
+import { api } from '../services/api';
 import { publicProfilePerson, publicProfileUsername } from '../utils/publicProfile';
 import { compact, relativeTime, newClientMessageId } from '../utils/format';
 import type { PublicProfile, ProfileHighlight } from '../services/publicProfileTypes';
@@ -32,7 +33,8 @@ import type { Conversation, DiscoverPerson, DiscoverStory, ProfileGift, ProfileP
 import { colors } from '../theme';
 import { UniversalReportSheet } from '../components/UniversalReportSheet';
 
-export function PublicProfileScreen({ person, session, onClose, onRelationshipChange }: { person: DiscoverPerson; session: Session; onClose: () => void; onRelationshipChange?: () => void }) {
+export function PublicProfileScreen({ person, session, onClose, onRelationshipChange, initialGiftOpen = false }: { initialGiftOpen?: boolean; person: DiscoverPerson; session: Session; onClose: () => void; onRelationshipChange?: () => void }) {
+  const { openAppLink, nativeDestination } = useNativeNavigation();
   const [viewWorldId, setViewWorldId] = useState('');
   const worldCloseRequest = useRef<(() => void) | null>(null);
   const insets = useSafeAreaInsets(), { width } = useWindowDimensions(), username = publicProfileUsername(person);
@@ -45,7 +47,7 @@ export function PublicProfileScreen({ person, session, onClose, onRelationshipCh
   useEffect(() => { setSignalToast(''); }, [username]);
   const [giftCount, setGiftCount] = useState(0);
   const [loading, setLoading] = useState(true), [refreshing, setRefreshing] = useState(false), [error, setError] = useState(''), [warnings, setWarnings] = useState<string[]>([]), [busy, setBusy] = useState(false);
-  const [menu, setMenu] = useState(false), [reportOpen, setReportOpen] = useState(false), [giftOpen, setGiftOpen] = useState(false), [giftsOpen, setGiftsOpen] = useState(false), [storyOpen, setStoryOpen] = useState(false);
+  const [menu, setMenu] = useState(false), [reportOpen, setReportOpen] = useState(false), [giftOpen, setGiftOpen] = useState(initialGiftOpen), [giftsOpen, setGiftsOpen] = useState(false), [storyOpen, setStoryOpen] = useState(false);
   const [media, setMedia] = useState<{ items: ProfilePhoto[]; index: number } | null>(null), [seen, setSeen] = useState<Seen | null>(null), [chat, setChat] = useState<Conversation | null>(null);
   const [connections, setConnections] = useState('');
   const [directOffer, setDirectOffer] = useState<Awaited<ReturnType<typeof api.getDirectAccessOffer>> | null>(null);
@@ -87,7 +89,7 @@ export function PublicProfileScreen({ person, session, onClose, onRelationshipCh
     try { await action(); } catch (cause) { Alert.alert('Could not complete action', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { lock.current = false; setBusy(false); }
   };
-  const openWeb = async (path: string) => { const worldMatch = path.match(/(?:^|\/)world\/([^/?#]+)/); if (worldMatch) { setViewWorldId(decodeURIComponent(worldMatch[1])); return; } try { await Linking.openURL(`${WEB_BASE_URL}${path}`); } catch { Alert.alert('Could not open page', 'Please try again.'); } };
+  const openWeb = async (path: string) => { const match = path.match(/(?:^|\/)world\/([^/?#]+)/); if (match) { setViewWorldId(decodeURIComponent(match[1])); return; } await openAppLink(path); };
   const openChat = () => { if (ownerId) setChat({ id: ownerId, participant: { ...identity, id: ownerId }, status: 'ACTIVE' }); };
   const follow = () => run(async () => { const result = await api.toggleFollow(username, session.accessToken); setData(old => old ? { ...old, viewerRelationship: { ...old.viewerRelationship, following: Boolean(result.relationship.active) }, viewerCapabilities: { ...old.viewerCapabilities, canViewSaved: old.viewerCapabilities?.isOwner || old.profile.savedPlacesVisibility === 'everyone' || old.profile.savedPlacesVisibility === 'followers' && Boolean(result.relationship.active) }, publicMetrics: { ...old.publicMetrics, followerCount: Math.max(0, (old.publicMetrics?.followerCount || 0) + (result.relationship.active ? 1 : -1)) } } : old); setOrbitTrigger(value => value + 1); onRelationshipChange?.(); });
   const signal = () => run(async () => { await api.signalPublicProfile(username); setData(old => old ? { ...old, viewerRelationship: { ...old.viewerRelationship, seeSignalSent: true } } : old); setOrbitTrigger(value => value + 1); setSignalToast(`Only ${first} sees this`); });
@@ -102,8 +104,8 @@ export function PublicProfileScreen({ person, session, onClose, onRelationshipCh
   });
   const buyDirect = () => run(async () => { await api.openPublicDirectAccess(ownerId, directKey.current, directOffer?.premiumAllowance?.available ? 'PREMIUM_INCLUDED' : 'PAID'); const windows = await api.listDirectAccessWindows(session.accessToken); const window = windows.windows.find(item => item.creatorId === ownerId && item.status === 'OPEN'); setDirectOffer(null); setChat({ id: ownerId, participant: { ...identity, id: ownerId }, status: 'ACTIVE', directAccessWindow: window || null }); });
 
-  if (connectionProfile) return <PublicProfileScreen person={connectionProfile} session={session} onClose={() => setConnectionProfile(null)} onRelationshipChange={onRelationshipChange} />;
-  if (seen) return <SeenDetailsScreen session={session} initialSeen={seen} onClose={() => setSeen(null)} onFeedUpdate={() => {}} />;
+  if (connectionProfile) return <><PublicProfileScreen person={connectionProfile} session={session} onClose={() => setConnectionProfile(null)} onRelationshipChange={onRelationshipChange} />{nativeDestination}</>;
+  if (seen) return <><SeenDetailsScreen session={session} initialSeen={seen} onClose={() => setSeen(null)} onFeedUpdate={() => {}} />{nativeDestination}</>;
   const world = data?.planets?.[0];
   const insideWorld = worldMemberAccess(world);
   const foundingMember = insideWorld && Number(world?.viewer?.memberNumber) > 0 && Number(world?.viewer?.memberNumber) <= (world?.worldFoundingCapacity || 250);
@@ -137,7 +139,7 @@ export function PublicProfileScreen({ person, session, onClose, onRelationshipCh
     <ChatModal conversation={chat} session={session} onClose={() => setChat(null)} onRefresh={() => {}} />
     {giftOpen ? <StoryGiftPicker person={identity} sourceType="DIRECT" bottomInset={insets.bottom} onClose={() => setGiftOpen(false)} onBack={() => setGiftOpen(false)} onBusyChange={value => { giftBusy.current = value; }} /> : null}
     {viewWorldId ? <Modal transparent animationType="slide" visible onRequestClose={() => worldCloseRequest.current?.()}><WorldViewerScreen onMembershipChanged={membership => setData(current => current ? { ...current, planets: current.planets?.map((item: NonNullable<typeof world>) => String(item.id || item._id) === viewWorldId ? { ...item, access: 'ACTIVE_PREMIUM_MEMBER', memberCount: (item.memberCount || 0) + (worldMemberAccess(item) ? 0 : 1), viewer: { ...item.viewer, isMember: true, memberNumber: membership.memberNumber, currentPeriodEnd: membership.currentPeriodEnd } } : item) } : current)} closeRequest={worldCloseRequest} id={viewWorldId} session={session} onClose={() => { setViewWorldId(''); void load(); }} /></Modal> : null}
-  </KeyboardAvoidingView></View>;
+  </KeyboardAvoidingView>{nativeDestination}</View>;
 }
 const s = StyleSheet.create({
   worldTitleLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 5 }, founder: { color: '#D6B85F', fontSize: 9, fontWeight: '800' },

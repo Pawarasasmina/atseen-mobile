@@ -1,8 +1,9 @@
+import { useNativeNavigation } from '../components/NativeNavigation';
 import { SeenEye } from '../components/SeenEye';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { ComponentRef } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Linking, NativeScrollEvent, NativeSyntheticEvent, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Image, NativeScrollEvent, NativeSyntheticEvent, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
@@ -91,16 +92,17 @@ function ChapterReader({ accessToken, chapter, chapterIndex, chapters, engagemen
 }
 
 function ReaderBlock({ accessToken, block, chapter, seen }: { accessToken: string; block: ChapterBlock; chapter: SeenChapter; seen: Seen }) {
+  const { openAppLink, nativeDestination } = useNativeNavigation();
   const metadata = (block.metadata || {}) as { location?: { label?: string }; listItems?: string[]; question?: string; options?: string[]; overlayText?: string; overlayColor?: string; transcript?: string };
   if (metadata.location?.label) return <View style={s.location}><Ionicons color={colors.blue} name="location" size={13} /><Text style={s.locationText}>{metadata.location.label}</Text></View>;
   if (block.type === 'LIST') return <View style={s.readerList}>{(metadata.listItems || String(block.text || '').split('\n').filter(Boolean)).map((item, index) => <View key={index} style={s.readerListRow}><View style={s.dot} /><Text style={s.readerText}>{item}</Text></View>)}</View>;
   if (block.type === 'KEY_POINT') return <View style={s.keyPoint}><Text style={s.keyLabel}>KEY POINT</Text><Text style={s.keyText}>{block.text}</Text></View>;
   if (block.type === 'HIGHLIGHT') return <Text style={s.highlight}>{block.text}</Text>;
-  if (block.type === 'LINK') return <Pressable onPress={(event) => { event.stopPropagation(); if (block.url) Linking.openURL(block.url); }} style={s.link}><Ionicons color={colors.muted} name="open-outline" size={18} /><View style={{ flex: 1 }}><Text style={s.linkTitle}>{block.label || block.url}</Text><Text numberOfLines={1} style={s.linkUrl}>{block.url}</Text></View></Pressable>;
-  if (block.type === 'POLL') return <Poll accessToken={accessToken} block={block} chapter={chapter} seen={seen} />;
+  if (block.type === 'LINK') return <Pressable onPress={(event) => { event.stopPropagation(); if (block.url) openAppLink(block.url); }} style={s.link}><Ionicons color={colors.muted} name="open-outline" size={18} /><View style={{ flex: 1 }}><Text style={s.linkTitle}>{block.label || block.url}</Text><Text numberOfLines={1} style={s.linkUrl}>{block.url}</Text></View>{nativeDestination}</Pressable>;
+  if (block.type === 'POLL') return <><Poll accessToken={accessToken} block={block} chapter={chapter} seen={seen} /></>;
   if (block.type === 'IMAGE' && block.media?.secureUrl) return <View style={s.imageFrame}><Image resizeMode="cover" source={{ uri: resolveMediaUrl(block.media.secureUrl) }} style={StyleSheet.absoluteFill} />{metadata.overlayText ? <><LinearGradient colors={['transparent', 'rgba(5,7,10,.7)']} style={StyleSheet.absoluteFill} /><Text style={[s.overlay, { color: metadata.overlayColor || '#fff' }]}>{metadata.overlayText}</Text></> : null}</View>;
-  if (block.type === 'VIDEO' && block.media?.secureUrl) return <ReaderVideo uri={resolveMediaUrl(block.media.secureUrl)} />;
-  if (['VOICE', 'AUDIO'].includes(block.type || '') && block.media?.secureUrl) return <ReaderVoice transcript={metadata.transcript || ''} uri={resolveMediaUrl(block.media.secureUrl)} />;
+  if (block.type === 'VIDEO' && block.media?.secureUrl) return <><ReaderVideo uri={resolveMediaUrl(block.media.secureUrl)} /></>;
+  if (['VOICE', 'AUDIO'].includes(block.type || '') && block.media?.secureUrl) return <><ReaderVoice transcript={metadata.transcript || ''} uri={resolveMediaUrl(block.media.secureUrl)} /></>;
   if (block.type === 'TEXT') { const text = block.text || ''; const ranges = readRichTextRanges(block.metadata, text.length); if (ranges.length) return <Text style={s.readerText}>{richTextSegments(text, ranges).map((segment) => <Text key={`${segment.start}-${segment.end}`} style={{ color: segment.style.color, backgroundColor: segment.style.backgroundColor, fontWeight: segment.style.bold ? '900' : '600', fontStyle: segment.style.italic ? 'italic' : 'normal', fontSize: segment.style.size === 'SMALL' ? 11 : segment.style.size === 'LARGE' ? 19 : 14 }}>{segment.text}</Text>)}</Text>; }
   return <Text style={s.readerText}>{block.text}</Text>;
 }

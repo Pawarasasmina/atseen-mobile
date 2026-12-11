@@ -42,7 +42,7 @@ type WorldData = { publication: ExperiencePublication; management: WorldManageme
 
 type WorldSheet = 'details' | 'settings' | 'pricing' | 'walkers' | 'share' | 'welcome' | 'seens' | 'cover' | 'stories' | 'seats' | 'moderators' | 'analytics' | 'circles' | 'more' | '';
 
-export function WorldFlowScreen({ session, onClose, onNavigate, onCreatePaidSeen, onDirectAccess }: { session: Session; onClose: () => void; onNavigate: (tab: MainTab) => void; onCreatePaidSeen: () => void; onDirectAccess: () => void }) {
+export function WorldFlowScreen({ session, onClose, onNavigate, onCreatePaidSeen, onDirectAccess, initialWorldId }: { initialWorldId?: string; session: Session; onClose: () => void; onNavigate: (tab: MainTab) => void; onCreatePaidSeen: () => void; onDirectAccess: () => void }) {
   const insets = useSafeAreaInsets();
   const [worldId, setWorldId] = useState('');
   const [data, setData] = useState<WorldData | null>(null);
@@ -92,10 +92,10 @@ export function WorldFlowScreen({ session, onClose, onNavigate, onCreatePaidSeen
     if (!quiet) setLoading(true);
     setError('');
     try {
-      const worlds = await api.listOwnPublications('PREMIUM_WORLD', '', 1);
+      const worlds = initialWorldId ? { items: [] } : await api.listOwnPublications('PREMIUM_WORLD', '', 1);
       if (version !== loadVersion.current) return;
       const existing = (worlds.items || []).find((item) => item.status !== 'REMOVED');
-      const nextId = idOf(existing);
+      const nextId = initialWorldId || idOf(existing);
       if (!nextId) { setCreating(true); setWorldId(''); setData(null); }
       else {
         setWorldId(nextId);

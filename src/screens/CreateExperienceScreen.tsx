@@ -163,13 +163,15 @@ function Primary({ busy, children, disabled, onPress }: { busy?: boolean; childr
   return <Pressable disabled={disabled || busy} onPress={onPress} style={[styles.primary, (disabled || busy) && styles.disabled]}>{busy ? <ActivityIndicator color={colors.bg} /> : <Text style={styles.primaryText}>{children}</Text>}</Pressable>;
 }
 
-export function CreateExperienceScreen({ onClose, onPublished, session }: { onClose: () => void; onPublished: () => void; session: Session }) {
+export function CreateExperienceScreen({ onClose, onPublished, session, initialDraftId }: { initialDraftId?: string; onClose: () => void; onPublished: () => void; session: Session }) {
   const [state, setState] = useState<ExperienceState>(() => emptyState());
   const [step, setStep] = useState<Step>(1);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [loadedDraft, setLoadedDraft] = useState(false);
+  const [draftReady, setDraftReady] = useState(!initialDraftId);
+  const [draftLoadError, setDraftLoadError] = useState('');
+  const [draftRetry, setDraftRetry] = useState(0);
   const [chapterInput, setChapterInput] = useState('');
   const [editing, setEditing] = useState<number | null>(null);
   const [success, setSuccess] = useState<ExperiencePublication | null>(null);
@@ -180,13 +182,20 @@ export function CreateExperienceScreen({ onClose, onPublished, session }: { onCl
   const showError = (message: string) => { setError(message); Alert.alert('Experience', message); };
 
   useEffect(() => {
-    if (loadedDraft) return;
-    setLoadedDraft(true);
-    api.listMyExperienceDrafts(session.accessToken).then((result) => {
+    let alive = true;
+    setDraftReady(!initialDraftId); setDraftLoadError('');
+    const request = initialDraftId
+      ? api.getMyPublication(initialDraftId, session.accessToken).then(result => ({ items: [result.publication] }))
+      : api.listMyExperienceDrafts(session.accessToken);
+    request.then(result => {
+      if (!alive) return;
       const draft = result.items?.[0];
-      if (draft?.id) setState(publicationToState(draft));
-    }).catch(() => undefined);
-  }, [loadedDraft, session.accessToken]);
+      if (initialDraftId && (!draft || String(draft.id || draft._id) !== initialDraftId || draft.kind !== 'EXPERIENCE' || draft.status !== 'DRAFT')) throw new Error('This Experience draft is unavailable.');
+      if (draft?.id || draft?._id) setState(publicationToState(draft));
+      setDraftReady(true);
+    }).catch(cause => { if (alive && initialDraftId) setDraftLoadError(cause instanceof Error ? cause.message : 'Could not load this draft.'); });
+    return () => { alive = false; };
+  }, [session.accessToken, initialDraftId, draftRetry]);
 
   const dirty = Boolean(state.title.trim() || state.path.trim() || state.category || state.chapters.length || state.coverLocal || state.coverMedia || state.previewVideo || state.voiceHello || state.previewPhotos.some(Boolean));
   const goBack = useCallback(() => {
@@ -387,6 +396,7 @@ export function CreateExperienceScreen({ onClose, onPublished, session }: { onCl
 
   if (editing !== null) return <ChapterEditor index={editing} session={session} setState={setState} state={state} onClose={() => setEditing(null)} />;
 
+  if (!draftReady) return <SafeAreaView style={styles.safe}><Pressable accessibilityRole="button" onPress={onClose} style={{ padding: 20 }}><Text style={{ color: colors.blue }}>Back</Text></Pressable>{draftLoadError ? <View style={{ padding: 20 }}><Text style={{ color: colors.text }}>{draftLoadError}</Text><Pressable accessibilityRole="button" onPress={() => setDraftRetry(value => value + 1)}><Text style={{ color: colors.blue, paddingVertical: 16 }}>Retry</Text></Pressable></View> : <ActivityIndicator color={colors.blue} />}</SafeAreaView>;
   return <SafeAreaView style={styles.safe}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.screen}><Header canPreview={canPreview} onBack={goBack} onPreview={() => setStep(4)} onSave={() => saveDraft().then(() => Alert.alert('Saved', 'Draft saved for later.')).catch((reason) => showError(reason instanceof Error ? reason.message : 'Draft save failed'))} saving={saving} step={step} state={state} subtitle={subtitle} title={title} /><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>{error ? <Text style={styles.inlineError}>{error}</Text> : null}{stepView}{editing === null && step < 4 ? <Primary onPress={nextStep}>Continue{step === 2 && state.chapters.length ? ` (${state.chapters.length})` : ''}</Primary> : null}{editing === null && step === 4 ? <Primary busy={busy} onPress={publish}>Publish</Primary> : null}</ScrollView></KeyboardAvoidingView></SafeAreaView>;
 }
 

@@ -1,3 +1,4 @@
+import { useNativeNavigation } from '../components/NativeNavigation';
 import { useVisibleItemIds } from '../components/useVisibleItemIds';
 import { DeferredMount } from '../components/DeferredMount';
 import { EmojiReactionButton, EmojiReactionPicker } from '../components/EmojiReactionButton';
@@ -8,7 +9,7 @@ import { MemberBadges } from '../components/MemberBadges';
 import { useScreenActive } from '../components/RetainedTabs';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ReactElement } from 'react';
-import { ActivityIndicator, Alert, DeviceEventEmitter, FlatList, Image, Linking, KeyboardAvoidingView, Modal as NativeModal, Platform, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, DeviceEventEmitter, FlatList, Image, KeyboardAvoidingView, Modal as NativeModal, Platform, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
@@ -32,7 +33,7 @@ type CompatibleModalProps = Omit<ComponentProps<typeof NativeModal>, 'onRequestC
 const Modal = NativeModal as unknown as (props: CompatibleModalProps) => ReactElement;
 import { UniversalGiftPicker } from '../components/UniversalGiftPicker';
 import { ScreenState, SkeletonRows } from '../components/ScreenState';
-import { api, resolveMediaUrl, WEB_BASE_URL, type PaidCall } from '../services/api';
+import { api, resolveMediaUrl, type PaidCall } from '../services/api';
 import { TicketChatCard } from '../components/profile/TicketChatCard';
 import { memberTicketData } from '../utils/memberTicket';
 import { getMessageSocket } from '../services/messageSocket';
@@ -668,6 +669,7 @@ function LegacyPaidCallCards({ calls, myId, onRefresh }: { calls: PaidCall[]; my
 }
 
 export function ChatModal({ conversation, onClose, onDirectAccessOpened = () => undefined, onRefresh, presence, session }: { conversation: Conversation | null; onClose: () => void; onDirectAccessOpened?: (window: DirectAccessWindow) => void; onRefresh: () => void; presence?: { active_now?: boolean; at_seen?: boolean; activeStatus?: User['activeStatus'] }; session: Session }) {
+  const { openAppLink, nativeDestination } = useNativeNavigation();
   const insets = useSafeAreaInsets();
   const { visibleIds: visibleMessageIds, viewabilityConfig: messageViewability, onViewableItemsChanged: onVisibleMessages } = useVisibleItemIds<{ message?: Message }>(conversation?.id || '', row => row.message?.id || '');
   const [messages, setMessages] = useState<Message[]>([]);
@@ -1176,7 +1178,7 @@ export function ChatModal({ conversation, onClose, onDirectAccessOpened = () => 
     }
     const ticket = item.sharedContent?.contentType === 'ticket' ? memberTicketData({ memberNumber: item.sharedContent.ticket?.number, city: item.sharedContent.ticket?.city, joinedAt: item.sharedContent.ticket?.joinedAt }) : null;
     if (ticket) return <>{showDay ? <MessageDaySeparator createdAt={item.createdAt} /> : null}<Pressable onPress={() => selectedMessageIds.size ? messageMenu(item, mine) : undefined} style={[styles.bubbleWrap, mine && styles.bubbleWrapMine, selectedMessageIds.has(item.id) && styles.selectedMessageWrap]}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Open shared member ticket profile" onLongPress={() => messageMenu(item, mine)} onPress={() => { const route = item.sharedContent?.route; if (selectedMessageIds.size) messageMenu(item, mine); else if (route?.startsWith('/profile/')) Linking.openURL(`${WEB_BASE_URL}${route}`).catch(() => Alert.alert('Could not open profile', 'Please try again.')); }} style={{ maxWidth: '84%' }}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Open shared member ticket profile" onLongPress={() => messageMenu(item, mine)} onPress={() => { const route = item.sharedContent?.route; if (selectedMessageIds.size) messageMenu(item, mine); else if (route?.startsWith('/profile/')) openAppLink(route).catch(() => Alert.alert('Could not open profile', 'Please try again.')); }} style={{ maxWidth: '84%' }}>
         {item.replyTo ? <View style={styles.replyQuote}><Text style={styles.replyName}>{item.replyTo.senderId === myId ? 'You' : userName(conversation?.participant)}</Text><Text numberOfLines={1} style={styles.replyBody}>{item.replyTo.body}</Text></View> : null}
         {item.forwarded ? <Text style={styles.forwarded}>Forwarded</Text> : null}
         {item.body ? <Text style={[styles.bubbleText, { color: '#FFF', marginBottom: 6 }]}>{item.body}</Text> : null}
@@ -1231,7 +1233,7 @@ export function ChatModal({ conversation, onClose, onDirectAccessOpened = () => 
       <NewMessageModal onClose={() => setForwardMessages([])} onSelect={async (target) => { if (!forwardMessages.length) return; try { await Promise.all(forwardMessages.map((message) => api.forwardMessage(message.id, [{ id: target.id, type: 'direct' }], session.accessToken))); setForwardMessages([]); setSelectedMessageIds(new Set()); Alert.alert('Forwarded', `${forwardMessages.length} message${forwardMessages.length === 1 ? '' : 's'} sent to ${userName(target.participant)}.`); } catch (error) { Alert.alert('Forward failed', error instanceof Error ? error.message : 'Please retry.'); } }} session={session} title={forwardMessages.length > 1 ? `Forward ${forwardMessages.length} messages` : "Forward message"} visible={Boolean(forwardMessages.length)} />
       <Modal animationType="fade" statusBarTranslucent visible={Boolean(disappearingViewer)} onRequestClose={() => void closeDisappearing()}><View style={styles.disappearingViewer}><View style={[styles.viewerHead, { paddingTop: Math.max(insets.top, 12), minHeight: 66 + Math.max(insets.top, 12) }]}><Avatar size={36} user={conversation?.participant} /><View style={styles.chatTitleWrap}><Text numberOfLines={1} style={styles.chatTitle}>{userName(conversation?.participant)}</Text><Text numberOfLines={1} style={styles.chatSub}>{disappearingViewer?.disappearAfterSeconds === 0 ? 'View once' : `${disappearingViewer?.disappearAfterSeconds || 0} seconds`}</Text></View><Pressable accessibilityLabel="Close disappearing message" hitSlop={10} onPress={() => void closeDisappearing()} style={styles.viewerClose}><Ionicons color={colors.text} name="close" size={24} /></Pressable></View><View style={styles.viewerContent}>{disappearingViewer?.image?.url ? <Image resizeMode="contain" source={{ uri: resolveMediaUrl(disappearingViewer.image.url) }} style={styles.viewerMedia} /> : disappearingViewer?.audio?.url ? <View style={styles.viewerVoice}><VoiceBubble audio={disappearingViewer.audio} mine={false} /></View> : disappearingViewer?.gift?.imageUrl ? <Image resizeMode="contain" source={{ uri: resolveMediaUrl(disappearingViewer.gift.imageUrl) }} style={styles.viewerMedia} /> : <Text style={styles.viewerText}>{preview(disappearingViewer || undefined)}</Text>}</View></View></Modal>
     </KeyboardAvoidingView></View>
-  </Modal>;
+  {nativeDestination}</Modal>;
 }
 
 export function GroupChatModal({ group: initialGroup, onClose, onRefresh, session }: { group: MessageGroup | null; onClose: () => void; onRefresh: () => void; session: Session }) {

@@ -24,6 +24,7 @@ function harness(getSeen = async () => ({ publication: {} })) {
   };
   const presentation = compile('utils/seenPresentation.ts', require);
   const mocks = {
+    './NativeNavigation': require('./helpers/nativeNavigation.cjs').nativeNavigationStub,
     'react-native': native, '@expo/vector-icons': { Ionicons: 'Icon' }, './SeenEye': { SeenEye: 'Eye' },
     './RetainedTabs': { useScreenActive: () => screenActive }, './FirstTimeHints': { HintAnchor: 'Hint' },
     './useSeenRecommendationTracking': { useSeenRecommendationTracking: () => undefined },

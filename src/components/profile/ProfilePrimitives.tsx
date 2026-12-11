@@ -55,12 +55,7 @@ export function ContentTile({ item, series, label, count, onPress, width, overla
   </Pressable>;
 }
 
-export function WorldPreview({ world, capacity, residents, price, onPress }: { world: ExperiencePublication; capacity?: number | null; residents?: number; price?: number | null; onPress: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={`Open world ${world.title}`} onPress={onPress} style={s.ownerWorld}>
-    <View style={s.ownerPlanet}><MinimalWorldIcon size={38} /></View>
-    <View style={{ flex: 1, minWidth: 0 }}><Text style={s.ownerWorldTitle}>Your World</Text><Text numberOfLines={1} style={s.ownerWorldName}>{world.title}</Text><View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 5 }}><Text style={s.worldMeta}>{residents !== undefined ? `${compact(residents)} members` : 'Members unavailable'}{world.pricing?.mode === 'FREE' ? ' · Free' : price != null ? ' · ' : ''}</Text>{world.pricing?.mode !== 'FREE' && price != null ? <><CoinIcon size={9} /><Text style={s.worldMeta}>{compact(price)} a month</Text></> : null}</View>{capacity != null ? <Text style={s.worldMeta}>{capacity.toLocaleString()} seats</Text> : null}</View><Feather name="chevron-right" size={12} color={colors.faint} />
-  </Pressable>;
-}
+export { ProfileWorldCard as WorldPreview } from './ProfileWorldCard';
 
 export function WorldCreationEntry({ onPress }: { onPress: () => void }) {
   return <Pressable accessibilityRole="button" accessibilityLabel="Open your World" onPress={onPress} style={[s.ownerWorld, { marginBottom: 0 }]}><View style={s.ownerPlanet}><MinimalWorldIcon size={38} /></View><View style={{ flex: 1 }}><Text style={s.ownerWorldTitle}>Open your World</Text><Text style={[s.worldMeta, { textAlign: 'left', marginTop: 3 }]}>A monthly income from your closest fans</Text></View><Feather name="chevron-right" size={12} color={colors.faint} /></Pressable>;

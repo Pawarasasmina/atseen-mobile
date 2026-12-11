@@ -1,3 +1,4 @@
+import { useNativeNavigation } from '../NativeNavigation';
 import { WallReactionButton } from '../WallReactionButton';
 import { useRef, useState } from 'react';
 import { SeenEye } from '../SeenEye';
@@ -15,7 +16,8 @@ import { WallEngagement } from '../WallEngagement';
 const contexts: Record<string, string> = { RESTAURANT: 'Food', PLACE: 'Places', RIGHT_NOW: 'Right now', COFFEE: 'Coffee', TRAVEL: 'Travel', FITNESS: 'Fitness', LIFESTYLE: 'Lifestyle', BUSINESS: 'Business' };
 const emojis: Record<string, string> = { like: '🤝', love: '❤️', fire: '🔥', care: '✨', LIKE: '🤝', LOVE: '❤️', FIRE: '🔥', CLAP: '👏' };
 Object.assign(emojis, { clap: '👏', wow: '😮', laugh: '😂', see_you: '👁️', sad: '😢', phone: '📞', strong: '💪', pray: '🙏', useful: '💡' });
-export function ProfileWallPreview({ post, session, onUpdate, onComments, openWeb }: { post: WallPost; session: Session; onUpdate: (post: WallPost) => void; onComments: (post: WallPost) => void; openWeb: (path: string) => void }) {
+export function ProfileWallPreview({ post, session, onUpdate, onComments, openWeb: _openWeb }: { post: WallPost; session: Session; onUpdate: (post: WallPost) => void; onComments: (post: WallPost) => void; openWeb: (path: string) => void }) {
+  const { openAppLink: openWeb, nativeDestination } = useNativeNavigation();
   const [menu, setMenu] = useState<'options' | 'share' | 'edit' | null>(null);
   const [busy, setBusy] = useState(false);
   const [editText, setEditText] = useState(post.text);
@@ -23,7 +25,7 @@ export function ProfileWallPreview({ post, session, onUpdate, onComments, openWe
   const id = post.originalPostId || post.id;
   const run = async (action: () => Promise<{ engagement?: Engagement; post?: WallPost }>) => { if (locked.current) return; locked.current = true; setBusy(true); try { const result = await action(); onUpdate(result.post || { ...post, ...result.engagement }); setMenu(null); } catch (e) { Alert.alert('Could not update note', e instanceof Error ? e.message : 'Please retry.'); } finally { locked.current = false; setBusy(false); } };
   const legacy = Boolean(post.author);
-  const target = legacy ? `/posts/${id}` : `/profile/${post.creator?.username || session.user.username || ''}`;
+  const target = legacy ? `/wall/notes/${id}` : `/profile/${post.creator?.username || session.user.username || ''}`;
   const isOwner = !post.shareId && String(post.creator?.id || post.creator?._id || post.author?.id || post.author?._id || '') === String(session.user.id || session.user._id || '');
   const edit = async () => {
     if (!legacy || !isOwner || locked.current || !editText.trim()) return;
@@ -52,7 +54,7 @@ export function ProfileWallPreview({ post, session, onUpdate, onComments, openWe
     {menu ? <ProfileSheet title={menu === 'share' ? 'Share note' : menu === 'edit' ? 'Edit note' : 'Your note'} onClose={() => { if (!busy) setMenu(null); }}>
       {menu === 'edit' ? <><TextInput accessibilityLabel="Note text" editable={!busy} multiline maxLength={legacy ? 2000 : 1200} value={editText} onChangeText={setEditText} style={{ color: colors.text, minHeight: 100, maxHeight: 200, fontSize: 14, textAlignVertical: 'top' }} /><SheetRow title="Save note" disabled={busy || !editText.trim()} onPress={edit} /></> : menu === 'share' ? <><SheetRow title="Share link" onPress={() => Share.share({ message: `${post.text}\n${WEB_BASE_URL}${target}` }).catch((e) => Alert.alert('Could not share', String(e)))} /><SheetRow disabled={busy} title={post.viewerShared ? 'Remove repost' : 'Repost to your Wall'} onPress={() => run(() => legacy ? api.shareFeedPost(id) : api.toggleWallShare(id, '', session.accessToken))} /></> : <><SheetRow title="Open note" onPress={() => { setMenu(null); onComments(post); }} />{isOwner && legacy ? <><SheetRow title="Edit note" onPress={() => { setEditText(post.text); setMenu('edit'); }} /><SheetRow disabled={busy} title="Archive note" onPress={archive} /></> : legacy ? <SheetRow title="Manage note" onPress={() => { setMenu(null); openWeb(target); }} /> : null}</>}{busy ? <Text style={s.meta}>Saving…</Text> : null}
     </ProfileSheet> : null}
-  </View>;
+  {nativeDestination}</View>;
 }
 const s = StyleSheet.create({
   author: { flexDirection: 'row', alignItems: 'center', gap: 10 }, authorName: { fontSize: 13.5, fontWeight: '700', color: colors.text }, category: { color: colors.blue, fontSize: 11.5, fontWeight: '700' }, price: { alignSelf: 'flex-start', marginLeft: 48, marginTop: 10, borderWidth: 1, borderColor: '#34495D', backgroundColor: '#1C2731', borderRadius: 18, paddingHorizontal: 11, paddingVertical: 5, color: '#BFE3FF', fontSize: 13, fontWeight: '700' }, media: { marginLeft: 48, marginTop: 12, width: 168, height: 168, borderRadius: 13, overflow: 'hidden' }, availability: { flexDirection: 'row', alignItems: 'center', gap: 15, marginLeft: 48, padding: 13, marginTop: 12, borderRadius: 16, borderWidth: 1, borderColor: colors.line, backgroundColor: '#151719' }, availableTitle: { color: colors.text, fontSize: 12, fontWeight: '700', marginBottom: 5 }, resolve: { paddingVertical: 12, marginLeft: 48 }, resolveText: { color: '#84D6AA', fontSize: 12, fontWeight: '700' }, post: { paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,.045)' }, metadata: { marginLeft: 48, marginTop: -15, flexDirection: 'row', alignItems: 'center', gap: 8 }, meta: { fontSize: 10.5, color: colors.faint, flexShrink: 1 }, views: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: 'auto' }, text: { color: 'rgba(255,255,255,.92)', fontSize: 15, lineHeight: 24, marginTop: 10, marginLeft: 48 }, bar: { flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 9 }, reaction: { flexDirection: 'row', gap: 6, alignItems: 'center', backgroundColor: 'rgba(255,255,255,.04)', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, marginLeft: -10 }, emoji: { fontSize: 11 }, count: { fontSize: 11, color: colors.muted, fontWeight: '600' }, comments: { flexDirection: 'row', alignItems: 'center', gap: 5 }, flex: { flex: 1 } });

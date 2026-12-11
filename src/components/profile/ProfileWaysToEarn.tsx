@@ -1,3 +1,4 @@
+import { useNativeNavigation } from '../NativeNavigation';
 import { COIN_IMAGE } from '../CoinIcon';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -47,7 +48,8 @@ function Example({ example, type, onOpen, gifts = [] }: { gifts?: { id: string; 
 
   </View>;
 }
-export function ProfileWaysToEarn({ profile, compact = true, onHow, onWorld, onPaidSeen, onProfile, openWeb, requestedPitch, onPitchHandled, onShareProfile, onGrow }: { onShareProfile?: () => void; onGrow?: () => void; requestedPitch?: EarnPitch | null; onPitchHandled?: () => void; profile: UnifiedProfile['profile']; compact?: boolean; onHow: () => void; onWorld: () => void; onPaidSeen: () => void; onProfile: (username: string) => void; openWeb: (path: string) => void }) {
+export function ProfileWaysToEarn({ profile, compact = true, onHow, onWorld, onPaidSeen, onProfile, openWeb: _openWeb, requestedPitch, onPitchHandled, onShareProfile, onGrow }: { onShareProfile?: () => void; onGrow?: () => void; requestedPitch?: EarnPitch | null; onPitchHandled?: () => void; profile: UnifiedProfile['profile']; compact?: boolean; onHow: () => void; onWorld: () => void; onPaidSeen: () => void; onProfile: (username: string) => void; openWeb: (path: string) => void }) {
+  const { openAppLink: openWeb, nativeDestination } = useNativeNavigation();
   const resource = useSettingsResource(api.getWaysToEarn), monetization = useSettingsResource(api.getMonetizationSettings);
   const [pitch, setPitch] = useState<EarnPitch | null>(null), [fees, setFees] = useState(false), [copied, setCopied] = useState(false), [copyError, setCopyError] = useState('');
   useEffect(() => { if (requestedPitch) { setPitch(requestedPitch); setCopied(false); setCopyError(''); onPitchHandled?.(); } }, [requestedPitch, onPitchHandled]);
@@ -91,7 +93,7 @@ export function ProfileWaysToEarn({ profile, compact = true, onHow, onWorld, onP
       <Pressable accessibilityRole="button" onPress={() => setFees(true)} style={s.feeLink}><Text style={s.note}>See what the fees are ›</Text></Pressable>
       {fees ? <CreatorPayoutInfoSheet onClose={() => setFees(false)} openWeb={openWeb} /> : null}
     </SettingsBottomSheet> : null}
-  </>;
+  {nativeDestination}</>;
 }
 const s = StyleSheet.create({
   giftGallery: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 18 }, giftTile: { minWidth: 44, minHeight: 44, borderRadius: 12, padding: 5, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF09' }, detailAmount: { color: '#BFE3FF', fontSize: 24, letterSpacing: -.6, fontWeight: '800' }, giftUrl: { color: colors.text, fontSize: 18, lineHeight: 24, fontWeight: '800', marginTop: 14 },

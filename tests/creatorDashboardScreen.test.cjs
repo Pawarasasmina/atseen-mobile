@@ -22,8 +22,10 @@ test('new creator dashboard keeps real empty metrics, switches tabs and opens na
   const source = fs.readFileSync(path.join(__dirname, '../src/components/settings/CreatorDashboardScreen.tsx'), 'utf8');
   const compiled = ts.transpileModule(source, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   new Function('require', 'exports', compiled)(id => {
+    if (id.endsWith('/NativeNavigation')) return require('./helpers/nativeNavigation.cjs').nativeNavigationStub;
     if (id === 'react-native') return native;
     if (id === 'react-native-safe-area-context') return { SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ top: 44 }) };
+    if (id === '../CoinIcon') return { CoinIcon: 'CoinIcon' };
     if (id === '@expo/vector-icons') return { Feather: 'Icon' };
     if (id === '../../services/api') return { api };
     if (id === './useSettingsResource') return { useSettingsResource: fetcher => ({ data: fetcher === api.getCreatorDashboard ? dashboard : fetcher === api.getMonetizationSettings ? { verified: false, enabled: false } : {}, reload() {}, loading: false }) };

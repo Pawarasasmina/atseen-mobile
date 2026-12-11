@@ -1,3 +1,4 @@
+import { useNativeNavigation } from '../NativeNavigation';
 import { COIN_IMAGE } from '../CoinIcon';
 import { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -8,7 +9,8 @@ import { SettingsFeedback } from './SettingsPrimitives';
 import { useSettingsResource } from './useSettingsResource';
 import { HoldsRefundsRules } from './HoldsRefundsRules';
 
-export function CreatorPayoutInfoSheet({ onClose, openWeb }: { onClose: () => void; openWeb: (path: string) => void }) {
+export function CreatorPayoutInfoSheet({ onClose, openWeb: _openWeb }: { onClose: () => void; openWeb: (path: string) => void }) {
+  const { openAppLink: openWeb, nativeDestination } = useNativeNavigation();
   const resource = useSettingsResource(api.getPayoutWallet);
   const [view, setView] = useState<'summary' | 'holds'>('summary');
   const wallet = resource.data?.wallet;
@@ -39,7 +41,7 @@ export function CreatorPayoutInfoSheet({ onClose, openWeb }: { onClose: () => vo
       {wallet && !resource.error ? rows.map(row => <View key={row.title} style={s.row}><View style={s.icon}>{row.icon}</View><View style={s.copy}><Text style={s.rowTitle}>{row.title}</Text><Text style={s.detail}>{row.copy}</Text></View></View>) : null}
       <View style={s.links}>{link('Holds & refunds', () => setView('holds'))}{link('Payout terms', () => openWeb('/settings/support/terms'))}</View>
     </>}
-  </SettingsBottomSheet>;
+  {nativeDestination}</SettingsBottomSheet>;
 }
 const s = StyleSheet.create({
   title: { color: '#FFF', fontSize: 20, fontWeight: '700', letterSpacing: -.4, marginBottom: 2 }, subtitle: { color: 'rgba(255,255,255,.62)', fontSize: 13, lineHeight: 20, marginBottom: 8 },

@@ -1,12 +1,8 @@
 import { SeenEye } from './SeenEye';
+import { syncSeenChapters, hydrateSeenChapters, remoteComposerAsset, editVersion, type EditableSeen, type ComposerAsset as Asset, type ComposerBlock as LocalBlock, type ComposerChapter as LocalChapter } from '../services/seenEditing';
 const requiredVersion = (value: number | undefined) => {
   if (value == null)
     throw new Error("Draft version is missing. Please reload the draft.");
-  return value;
-};
-const requiredChapterId = (value: string | undefined) => {
-  if (!value)
-    throw new Error("Chapter ID is missing. Please reload the draft.");
   return value;
 };
 import { useEffect, useRef, useState } from "react";
@@ -46,18 +42,11 @@ import { api } from "../services/api";
 import { colors } from "../theme";
 import { CoinAmount } from "./CoinAmount";
 import { GlobalLocationSheet } from "./WallLocationSheet";
-import type { ChapterBlock, PublicationMedia } from "../types";
+import type { ChapterBlock } from "../types";
 import { paidSeenChapterError, seenChapterIsPreview, seenChapterVideoLimitSeconds, seenMaxChapters, seenPricing, type SeenPricingMode } from "../utils/seenCreation";
 import { applyRichTextStyle, MUTED_TEXT_COLORS, readRichTextRanges, reconcileRichTextRanges, RICH_TEXT_COLORS, richTextSegments, type RichTextStyle } from "../utils/richText";
 
-type Asset = { uri: string; name: string; type: string; durationSeconds?: number };
 type TagPerson = { id: string; name: string; username?: string; avatarUrl?: string; reason?: string };
-type LocalBlock = Omit<ChapterBlock, "order" | "media"> & {
-  order?: number;
-  media?: PublicationMedia;
-  asset?: Asset;
-};
-type LocalChapter = { id: string; title: string; blocks: LocalBlock[]; isPreview?: boolean; worldBonus?: boolean };
 const composerDisclosure = { captions: true, aiLabel: false, location: "", seriesName: "" };
 export type { SeenPricingMode } from "../utils/seenCreation";
 const uid = (prefix: string) =>
@@ -102,22 +91,28 @@ const blockLabel: Record<string, string> = {
 export function SeenComposer({
   accessToken,
   pricingMode,
-  onBack,
+  onBack: exitComposer,
   onPublished,
+  initialPublication,
+  focusCover = false,
+  closeRequest,
 }: {
+  initialPublication?: EditableSeen;
+  focusCover?: boolean;
+  closeRequest?: { current: (() => void) | null };
   accessToken: string;
   pricingMode: SeenPricingMode;
   onBack: () => void;
   onPublished: () => void;
 }) {
-  const [cover, setCover] = useState<Asset | null>(null);
+  const [cover, setCover] = useState<Asset | null>(() => remoteComposerAsset(initialPublication?.coverMedia));
   const [signatureCover, setSignatureCover] = useState(false);
-  const [title, setTitle] = useState("");
-  const [summary, setSummary] = useState("");
-  const [priceStars, setPriceStars] = useState(190);
-  const [ownerWelcomeNote, setOwnerWelcomeNote] = useState("");
-  const [ownerWelcomeVoice, setOwnerWelcomeVoice] = useState<Asset | null>(null);
-  const [category, setCategory] = useState("Lifestyle");
+  const [title, setTitle] = useState(initialPublication?.title || "");
+  const [summary, setSummary] = useState(initialPublication?.summary || initialPublication?.description || "");
+  const [priceStars, setPriceStars] = useState(initialPublication?.pricing?.starsAmount || 190);
+  const [ownerWelcomeNote, setOwnerWelcomeNote] = useState(initialPublication?.ownerWelcomeNote || "");
+  const [ownerWelcomeVoice, setOwnerWelcomeVoice] = useState<Asset | null>(() => remoteComposerAsset(initialPublication?.introMedia));
+  const [category, setCategory] = useState(initialPublication?.category || "Lifestyle");
   const [categories, setCategories] = useState([
     "Places",
     "Moving",
@@ -135,33 +130,43 @@ export function SeenComposer({
     | "experience"
     | "captions"
     | null
-  >(null);
+  >(focusCover ? "cover" : null);
   const [visibility, setVisibility] = useState<
     "PUBLIC" | "FRIENDS" | "LINK_ONLY" | "WORLD_MEMBERS"
-  >("PUBLIC");
-  const [allowDownload, setAllowDownload] = useState(false);
-  const [experienceLocation, setExperienceLocation] = useState("");
+  >((initialPublication?.visibility || "PUBLIC") as "PUBLIC" | "FRIENDS" | "LINK_ONLY" | "WORLD_MEMBERS");
+  const [allowDownload, setAllowDownload] = useState(Boolean(initialPublication?.allowDownload));
+  const [experienceLocation, setExperienceLocation] = useState(initialPublication?.experienceLocation || "");
   const [series, setSeries] = useState<{ id: string; name: string } | null>(
-    null,
+    initialPublication?.series?.id ? { id: initialPublication.series.id, name: initialPublication.series.name || "Series" } : null,
   );
   const [seriesItems, setSeriesItems] = useState<
     { id: string; name: string }[]
   >([]);
   const [seriesName, setSeriesName] = useState("");
-  const [taggedPeople, setTaggedPeople] = useState<TagPerson[]>([]);
+  const [taggedPeople, setTaggedPeople] = useState<TagPerson[]>(() => (initialPublication?.taggedPeople || []).map(person => ({ id: String(person.id || person._id), name: person.name || person.username || "", username: person.username, avatarUrl: person.avatarUrl })));
   const [peopleQuery, setPeopleQuery] = useState("");
   const [peopleResults, setPeopleResults] = useState<TagPerson[]>([]);
-  const [chapters, setChapters] = useState<LocalChapter[]>([]);
+  const [chapters, setChapters] = useState<LocalChapter[]>(() => initialPublication ? hydrateSeenChapters(initialPublication) : []);
   const [editing, setEditing] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
-  const [draftId, setDraftId] = useState<string | null>(null);
-  const [step, setStep] = useState<"about" | "write" | "chapters" | "review">("about");
+  const [draftId, setDraftId] = useState<string | null>(initialPublication ? String(initialPublication.id || initialPublication._id) : null);
+  const publicationRef = useRef<EditableSeen | undefined>(initialPublication);
+  const persistLock = useRef(false);
+  const onBack = () => {
+    if (persistLock.current) return;
+    if (initialPublication) Alert.alert('Leave Seen editor?', 'Changes you have not saved will be discarded.', [{ text: 'Keep editing', style: 'cancel' }, { text: 'Leave', style: 'destructive', onPress: exitComposer }]);
+    else exitComposer();
+  };
+  useEffect(() => { if (closeRequest) closeRequest.current = onBack; return () => { if (closeRequest) closeRequest.current = null; }; });
+  const updating = Boolean(initialPublication && (initialPublication.publishedVersion || ["PUBLISHED", "CHANGES_REQUESTED"].includes(initialPublication.status || "")));
+  const [step, setStep] = useState<"about" | "write" | "chapters" | "review">(initialPublication && !focusCover ? "review" : "about");
   const [aiOpen, setAiOpen] = useState(false);
   const [aiSessionId, setAiSessionId] = useState("");
   const maxChapters = seenMaxChapters(pricingMode);
+  useEffect(() => { composerDisclosure.captions = initialPublication?.captionsEnabled !== false; composerDisclosure.aiLabel = Boolean(initialPublication?.tags?.includes("ai-assisted")); }, [initialPublication]);
   useEffect(() => { composerDisclosure.location = experienceLocation; }, [experienceLocation]);
   useEffect(() => { composerDisclosure.seriesName = series?.name || ""; }, [series]);
 
@@ -376,6 +381,7 @@ export function SeenComposer({
       });
 
   const persist = async (shouldPublish: boolean) => {
+    if (persistLock.current) return;
     const compactedChapters = compactLocalChapters(chapters);
     const problem = shouldPublish
       ? validate(compactedChapters)
@@ -384,23 +390,33 @@ export function SeenComposer({
         : "";
     if (problem) return setError(problem);
     if (compactedChapters.length !== chapters.length || compactedChapters.some((chapter, index) => chapter.title !== chapters[index]?.title)) setChapters(compactedChapters);
+    persistLock.current = true;
     setBusy(true);
     setError("");
     try {
       setProgress(draftId ? "Updating draft…" : "Creating draft…");
       const pricing = seenPricing(pricingMode, priceStars);
-      const metadata = { title: title.trim(), summary: summary.trim(), category, visibility, allowDownload, captionsEnabled: composerDisclosure.captions, tags: composerDisclosure.aiLabel ? ["ai-assisted"] : [], experienceLocation: experienceLocation.trim(), taggedPeople: taggedPeople.map((person) => person.id), seriesId: series?.id || null, ownerWelcomeNote: pricingMode === "ONE_TIME" ? ownerWelcomeNote.trim() : "" };
+      const metadata = { title: title.trim(), summary: summary.trim(), category, visibility, allowDownload, captionsEnabled: composerDisclosure.captions, tags: [...(initialPublication?.tags || []).filter(tag => tag !== "ai-assisted"), ...(composerDisclosure.aiLabel ? ["ai-assisted"] : [])], experienceLocation: experienceLocation.trim(), taggedPeople: taggedPeople.map((person) => person.id), seriesId: series?.id || null, ownerWelcomeNote: pricingMode === "ONE_TIME" ? ownerWelcomeNote.trim() : "" };
       let id = draftId;
       if (!id) {
         const created = (await api.createSeenDraft({ ...metadata, pricing }, accessToken)).publication;
         id = created.id;
         setDraftId(id);
+        publicationRef.current = created;
         if (aiSessionId) await api.linkAiSeenPublication(aiSessionId, id, accessToken);
       } else {
-        const existing = (await api.getMyPublication(id, accessToken)).publication;
-        await api.updateSeenDraft(id, requiredVersion(existing.statusVersion), { ...metadata, pricing }, accessToken);
+        let existing = (await api.getMyPublication(id, accessToken)).publication as EditableSeen;
+        if (publicationRef.current?.statusVersion !== existing.statusVersion) throw new Error("This Seen changed in another session. Close and reopen the editor before saving.");
+        if (["PUBLISHED", "PENDING_REVIEW"].includes(existing.status || "")) {
+          await api.startSeenRevision(id, editVersion(existing.statusVersion), accessToken);
+          existing = (await api.getMyPublication(id, accessToken)).publication as EditableSeen;
+          publicationRef.current = existing;
+        }
+        const updated = await api.updateSeenDraft(id, editVersion(existing.statusVersion), { ...metadata, pricing }, accessToken);
+        publicationRef.current = updated.publication;
       }
-      if (cover) {
+      if (!cover && initialPublication?.coverMedia && publicationRef.current?.coverMedia) { await api.removeSeenMedia(id, "cover", editVersion(publicationRef.current.statusVersion), accessToken); publicationRef.current = (await api.getMyPublication(id, accessToken)).publication; }
+      if (cover && !cover.remote) {
         setProgress("Uploading cover…");
         const beforeCover = (await api.getMyPublication(id, accessToken)).publication;
         await api.uploadSeenCover(
@@ -410,67 +426,26 @@ export function SeenComposer({
           accessToken,
         );
       }
-      if (pricingMode === "ONE_TIME" && ownerWelcomeVoice) {
+      if (pricingMode === "ONE_TIME" && !ownerWelcomeVoice && publicationRef.current?.introMedia) { const before = (await api.getMyPublication(id, accessToken)).publication; await api.removeSeenMedia(id, "intro", editVersion(before.statusVersion), accessToken); }
+      if (pricingMode === "ONE_TIME" && ownerWelcomeVoice && !ownerWelcomeVoice.remote) {
         setProgress("Uploading voice hello…");
         const beforeIntro = (await api.getMyPublication(id, accessToken)).publication;
         await api.uploadSeenIntro(id, ownerWelcomeVoice, requiredVersion(beforeIntro.statusVersion), accessToken);
       }
-      type DraftDetails = { publication: import("../types").ExperiencePublication; chapters?: import("../types").SeenChapter[] };
-      let details = await api.getMyPublication(id, accessToken) as DraftDetails;
-      let current = details.publication;
-      const firstIncompleteChapter = compactedChapters.findIndex((chapter) => !chapter.title.trim() || !normalized(chapter.blocks).length);
-      const chaptersToPersist = shouldPublish ? compactedChapters : firstIncompleteChapter < 0 ? compactedChapters : compactedChapters.slice(0, firstIncompleteChapter);
-      for (let index = 0; index < chaptersToPersist.length; index += 1) {
-        const local = chaptersToPersist[index];
-        setProgress(`Saving chapter ${index + 1} of ${chaptersToPersist.length}…`);
-        const existingChapter = details.chapters?.[index];
-        const added = existingChapter
-          ? await api.updateSeenChapter(id, requiredChapterId(existingChapter.stableChapterId || existingChapter.id), local.title.trim(), normalized(local.blocks), requiredVersion(current.statusVersion), seenChapterIsPreview(pricingMode, index, local.isPreview), Boolean(local.worldBonus), accessToken)
-          : await api.addSeenChapter(id, local.title.trim(), normalized(local.blocks), requiredVersion(current.statusVersion), seenChapterIsPreview(pricingMode, index, local.isPreview), Boolean(local.worldBonus), accessToken);
-        details = await api.getMyPublication(id, accessToken) as DraftDetails;
-        current = details.publication;
-        const pending = local.blocks.filter(
-          (block) =>
-            ["IMAGE", "VIDEO", "AUDIO", "VOICE"].includes(block.type) &&
-            block.asset,
-        );
-        if (pending.length) {
-          const complete = [...local.blocks];
-          for (const block of pending) {
-            setProgress(`Uploading chapter ${index + 1} photo…`);
-            const media = await api.uploadSeenBlock(
-              id,
-              requiredChapterId(added.chapter.stableChapterId),
-              block.id,
-              block.type as "IMAGE" | "VIDEO" | "AUDIO" | "VOICE",
-              block.asset!,
-              accessToken,
-            );
-            const found = complete.find((item) => item.id === block.id);
-            if (found) found.media = media;
-          }
-          await api.updateSeenChapter(
-            id,
-            requiredChapterId(added.chapter.stableChapterId),
-            local.title.trim(),
-            normalized(complete),
-            requiredVersion(current.statusVersion),
-            seenChapterIsPreview(pricingMode, index, local.isPreview),
-            Boolean(local.worldBonus),
-            accessToken,
-          );
-          details = await api.getMyPublication(id, accessToken) as DraftDetails;
-          current = details.publication;
-        }
-      }
+      const current = await syncSeenChapters({ api, id, token: accessToken, chapters: compactedChapters, mode: pricingMode, normalize: normalized,
+        onProgress: setProgress, onPublication: publication => { publicationRef.current = publication; },
+        onSaved: (localId, saved, blocks) => setChapters(items => items.map(chapter => chapter.id === localId ? { ...chapter, stableChapterId: saved.stableChapterId || saved.id, blocks } : chapter)),
+      });
+      publicationRef.current = current;
       if (shouldPublish) {
         setProgress("Publishing…");
-        const submitted = await api.submitSeen(
+        const submitted = await (current.status === "CHANGES_REQUESTED" ? api.resubmitSeen : api.submitSeen)(
           id,
           requiredVersion(current.statusVersion),
           accessToken,
         );
         DeviceEventEmitter.emit("seen:published", submitted.publication);
+        DeviceEventEmitter.emit("seen:updated", submitted.publication);
       }
       onPublished();
     } catch (reason) {
@@ -480,6 +455,7 @@ export function SeenComposer({
           : `Could not ${shouldPublish ? "publish" : "save"} this Seen.`,
       );
     } finally {
+      persistLock.current = false;
       setBusy(false);
       setProgress("");
     }
@@ -488,7 +464,7 @@ export function SeenComposer({
   const saveForLater = () => persist(false);
 
   if (step === "about")
-    return <><SeenAboutStep cover={cover} maxChapters={maxChapters} paid={pricingMode === "ONE_TIME"} signatureCover={signatureCover} summary={summary} title={title} onAi={() => setAiOpen(true)} onBack={onBack} onPickPhoto={() => pick("images", "cover")} onPickVideo={() => pick("videos", "cover")} onSignature={() => { setCover(null); setSignatureCover(true); }} onSummary={setSummary} onTitle={setTitle} onContinue={() => {
+    return <><SeenAboutStep editingExisting={Boolean(initialPublication)} cover={cover} maxChapters={maxChapters} paid={pricingMode === "ONE_TIME"} signatureCover={signatureCover} summary={summary} title={title} onAi={() => setAiOpen(true)} onBack={onBack} onPickPhoto={() => pick("images", "cover")} onPickVideo={() => pick("videos", "cover")} onSignature={() => { setCover(null); setSignatureCover(true); }} onSummary={setSummary} onTitle={setTitle} onContinue={() => {
       if (!title.trim()) return setError("Give this Seen a title.");
       const first = chapters[0] || freshChapter(1, pricingMode);
       if (!chapters.length) setChapters([first]);
@@ -538,7 +514,7 @@ export function SeenComposer({
   if (step === "chapters" && pricingMode === "ONE_TIME")
     return <PaidChaptersStep chapters={chapters} max={maxChapters} title={title} onAdd={() => { const next = freshChapter(chapters.length + 1, pricingMode); setChapters((items) => [...items, next]); setEditing(next.id); }} onBack={() => setStep("about")} onContinue={() => setStep("review")} onEdit={setEditing} onToggleChapterAccess={togglePaidChapterPreview} />;
   if (step === "review")
-    return <><SeenReviewStep allowDownload={allowDownload} busy={busy} category={category} chapters={chapters} cover={cover} error={error} ownerWelcomeNote={ownerWelcomeNote} ownerWelcomeVoice={ownerWelcomeVoice} paid={pricingMode === "ONE_TIME"} priceStars={priceStars} progress={progress} summary={summary} title={title} visibility={visibility} onAddChapter={() => { const next = freshChapter(chapters.length + 1, pricingMode); setChapters((items) => [...items, next]); setEditing(next.id); }} onBack={() => { if (pricingMode === "ONE_TIME") { setStep("chapters"); return; } const last = chapters[chapters.length - 1]; if (last) { setStep("write"); setEditing(last.id); } else setStep("about"); }} onEditAbout={() => setStep("about")} onEditChapter={setEditing} onOwnerWelcomeNote={setOwnerWelcomeNote} onOwnerWelcomeVoice={setOwnerWelcomeVoice} onPreview={() => setPreviewing(true)} onPriceStars={setPriceStars} onPublish={publish} onSave={saveForLater} onSetting={setSettingsSheet} onToggleChapterAccess={togglePaidChapterPreview} onToggleDownload={() => setAllowDownload((value) => !value)} /><ComposerSettingsSheet accessToken={accessToken} categories={categories} category={category} cover={cover} peopleQuery={peopleQuery} peopleResults={peopleResults} selectedPeople={taggedPeople} series={series} seriesItems={seriesItems} seriesName={seriesName} sheet={settingsSheet} value={experienceLocation} visibility={visibility} onClose={() => setSettingsSheet(null)} onCreateSeries={async () => { if (!seriesName.trim()) return; const created = (await api.createSeries(seriesName.trim(), accessToken)).series; setSeriesItems((items) => [...items, created]); setSeries(created); setSeriesName(""); setSettingsSheet(null); }} onCover={() => { setSettingsSheet(null); pick("images", "cover"); }} onPeopleQuery={setPeopleQuery} onSelectCategory={(value) => { setCategory(value); setSettingsSheet(null); }} onSelectLocation={(value) => { setExperienceLocation(value); setSettingsSheet(null); }} onSelectPerson={(person) => setTaggedPeople((items) => items.some((item) => item.id === person.id) ? items.filter((item) => item.id !== person.id) : [...items, person])} onSelectSeries={(value) => { setSeries(value); setSettingsSheet(null); }} onSeriesName={setSeriesName} onVisibility={(value) => { setVisibility(value); setSettingsSheet(null); }} /></>;
+    return <><SeenReviewStep initialCaptions={initialPublication?.captionsEnabled !== false} initialAiLabel={Boolean(initialPublication?.tags?.includes('ai-assisted'))} updating={updating} editingExisting={Boolean(initialPublication)} onRemoveChapter={removeChapter} onMoveChapter={(id, offset) => setChapters(items => { const next = [...items], index = next.findIndex(chapter => chapter.id === id), target = index + offset; if (index >= 0 && target >= 0 && target < next.length) [next[index], next[target]] = [next[target], next[index]]; return next; })} allowDownload={allowDownload} busy={busy} category={category} chapters={chapters} cover={cover} error={error} ownerWelcomeNote={ownerWelcomeNote} ownerWelcomeVoice={ownerWelcomeVoice} paid={pricingMode === "ONE_TIME"} priceStars={priceStars} progress={progress} summary={summary} title={title} visibility={visibility} onAddChapter={() => { const next = freshChapter(chapters.length + 1, pricingMode); setChapters((items) => [...items, next]); setEditing(next.id); }} onBack={() => { if (pricingMode === "ONE_TIME") { setStep("chapters"); return; } const last = chapters[chapters.length - 1]; if (last) { setStep("write"); setEditing(last.id); } else setStep("about"); }} onEditAbout={() => setStep("about")} onEditChapter={setEditing} onOwnerWelcomeNote={setOwnerWelcomeNote} onOwnerWelcomeVoice={setOwnerWelcomeVoice} onPreview={() => setPreviewing(true)} onPriceStars={setPriceStars} onPublish={publish} onSave={saveForLater} onSetting={setSettingsSheet} onToggleChapterAccess={togglePaidChapterPreview} onToggleDownload={() => setAllowDownload((value) => !value)} /><ComposerSettingsSheet accessToken={accessToken} categories={categories} category={category} cover={cover} peopleQuery={peopleQuery} peopleResults={peopleResults} selectedPeople={taggedPeople} series={series} seriesItems={seriesItems} seriesName={seriesName} sheet={settingsSheet} value={experienceLocation} visibility={visibility} onClose={() => setSettingsSheet(null)} onCreateSeries={async () => { if (!seriesName.trim()) return; const created = (await api.createSeries(seriesName.trim(), accessToken)).series; setSeriesItems((items) => [...items, created]); setSeries(created); setSeriesName(""); setSettingsSheet(null); }} onCover={() => { setSettingsSheet(null); pick("images", "cover"); }} onPeopleQuery={setPeopleQuery} onSelectCategory={(value) => { setCategory(value); setSettingsSheet(null); }} onSelectLocation={(value) => { setExperienceLocation(value); setSettingsSheet(null); }} onSelectPerson={(person) => setTaggedPeople((items) => items.some((item) => item.id === person.id) ? items.filter((item) => item.id !== person.id) : [...items, person])} onSelectSeries={(value) => { setSeries(value); setSettingsSheet(null); }} onSeriesName={setSeriesName} onVisibility={(value) => { setVisibility(value); setSettingsSheet(null); }} /></>;
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -847,9 +823,9 @@ function FlowHeader({ onBack, subtitle, title, action }: { onBack: () => void; s
   return <View style={s.flowHeader}><Pressable onPress={onBack} style={s.flowBack}><Ionicons color={colors.text} name="chevron-back" size={23} /></Pressable><View style={s.flowHeaderCopy}><Text style={s.flowTitle}>{title}</Text><Text numberOfLines={1} style={s.flowSubtitle}>{subtitle}</Text></View>{action}</View>;
 }
 
-function SeenAboutStep({ cover, error, maxChapters, paid, signatureCover, summary, title, onAi, onBack, onContinue, onPickPhoto, onPickVideo, onSignature, onSummary, onTitle }: { cover: Asset | null; error: string; maxChapters: number; paid: boolean; signatureCover: boolean; summary: string; title: string; onAi: () => void; onBack: () => void; onContinue: () => void; onPickPhoto: () => void; onPickVideo: () => void; onSignature: () => void; onSummary: (value: string) => void; onTitle: (value: string) => void }) {
+function SeenAboutStep({ editingExisting = false, cover, error, maxChapters, paid, signatureCover, summary, title, onAi, onBack, onContinue, onPickPhoto, onPickVideo, onSignature, onSummary, onTitle }: { editingExisting?: boolean; cover: Asset | null; error: string; maxChapters: number; paid: boolean; signatureCover: boolean; summary: string; title: string; onAi: () => void; onBack: () => void; onContinue: () => void; onPickPhoto: () => void; onPickVideo: () => void; onSignature: () => void; onSummary: (value: string) => void; onTitle: (value: string) => void }) {
   if (paid) return <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={s.flowScreen}>
-    <FlowHeader onBack={onBack} title="New paid Seen" subtitle="A path you’ve walked — told in chapters" />
+    <FlowHeader onBack={onBack} title={editingExisting ? "Edit paid Seen" : "New paid Seen"} subtitle="A path you’ve walked — told in chapters" />
     <View style={s.paidStepTrack}><View style={[s.paidStepBar, s.paidStepBarOn]} /><View style={s.paidStepBar} /><View style={s.paidStepBar} /></View>
     <ScrollView contentContainerStyle={s.paidAboutBody} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
       <Pressable onPress={onAi} style={s.aiEntry}><View style={s.aiIcon}><SeenEye color={colors.blue} size={19} /></View><View style={{ flex: 1 }}><Text style={s.aiTitle}>Create from photos</Text><Text style={s.aiCopy}>Tell what happened — AI writes it up</Text></View><Ionicons color={colors.faint} name="chevron-forward" size={14} /></Pressable>
@@ -865,7 +841,7 @@ function SeenAboutStep({ cover, error, maxChapters, paid, signatureCover, summar
     <View style={s.flowFooter}><Pressable disabled={!title.trim()} onPress={onContinue} style={[s.continueButton, !title.trim() && s.disabled]}><Text style={s.continueText}>Continue</Text></Pressable></View>
   </KeyboardAvoidingView>;
   return <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={s.flowScreen}>
-    <FlowHeader onBack={onBack} title={paid ? "New Paid Seen" : "New Seen"} subtitle={paid ? `A deeper story told in up to ${maxChapters} chapters` : "A short story told in up to 5 chapters"} />
+    <FlowHeader onBack={onBack} title={editingExisting ? "Edit Seen" : paid ? "New Paid Seen" : "New Seen"} subtitle={paid ? `A deeper story told in up to ${maxChapters} chapters` : "A short story told in up to 5 chapters"} />
     <ScrollView contentContainerStyle={s.aboutBody} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
       <Pressable onPress={onAi} style={s.aiEntry}><View style={s.aiIcon}><SeenEye color={colors.blue} size={19} /></View><View style={{ flex: 1 }}><Text style={s.aiTitle}>Create from photos</Text><Text style={s.aiCopy}>Tell what happened — AI writes it up</Text></View><Ionicons color={colors.faint} name="chevron-forward" size={14} /></Pressable>
       <View style={s.feedPreview}><View style={s.previewByline}><View style={s.avatar}><Text style={s.avatarText}>M</Text></View><Text style={s.handle}>@max</Text><Text style={s.now}>now</Text><Text style={s.feedLabel}>FEED PREVIEW</Text></View><View style={s.previewRow}><Pressable onPress={onPickPhoto} style={[s.aboutCover, !cover && s.aboutCoverEmpty]}>{cover?.type.startsWith("image/") ? <Image source={{ uri: cover.uri }} style={StyleSheet.absoluteFill} /> : cover ? <View style={s.video}><Ionicons color={colors.blue} name="videocam" size={28} /><Text numberOfLines={1} style={s.muted}>{cover.name}</Text></View> : <View style={s.coverPrompt}><Ionicons color={colors.blue} name="add-circle-outline" size={21} /><Text style={s.coverPromptTitle}>Add cover</Text><Text style={s.coverPromptCopy}>photo or video · optional</Text></View>}</Pressable><View style={s.feedCopy}><Text style={[s.feedTitle, !title.trim() && s.feedPlaceholder]}>{title.trim() || "Your title"}</Text><Text style={s.feedMeta}>up to {maxChapters} chapters{paid ? " · 190 coins" : ""}</Text>{summary ? <Text numberOfLines={4} style={s.feedSummary}>{summary}</Text> : null}</View></View></View>
@@ -962,12 +938,13 @@ function PaidChaptersStep({ chapters, max, title, onAdd, onBack, onContinue, onE
   </View>;
 }
 
-function SeenReviewStep({ allowDownload, busy, category, chapters, cover, error, ownerWelcomeNote, ownerWelcomeVoice, paid, priceStars, progress, summary, title, visibility, onAddChapter, onBack, onEditAbout, onEditChapter, onOwnerWelcomeNote, onOwnerWelcomeVoice, onPreview, onPriceStars, onPublish, onSave, onSetting, onToggleChapterAccess, onToggleDownload }: { allowDownload: boolean; busy: boolean; category: string; chapters: LocalChapter[]; cover: Asset | null; error: string; ownerWelcomeNote: string; ownerWelcomeVoice: Asset | null; paid: boolean; priceStars: number; progress: string; summary: string; title: string; visibility: string; onAddChapter: () => void; onBack: () => void; onEditAbout: () => void; onEditChapter: (id: string) => void; onOwnerWelcomeNote: (value: string) => void; onOwnerWelcomeVoice: (value: Asset | null) => void; onPreview: () => void; onPriceStars: (value: number) => void; onPublish: () => void; onSave: () => void; onSetting: (value: "category" | "cover" | "series" | "people" | "location" | "audience" | "experience") => void; onToggleChapterAccess: (id: string) => boolean; onToggleDownload: () => void }) {
-  const [captions, setCaptions] = useState(composerDisclosure.captions);
-  const [aiLabel, setAiLabel] = useState(composerDisclosure.aiLabel);
+function SeenReviewStep({ initialCaptions = true, initialAiLabel = false, updating = false, editingExisting = false, onRemoveChapter, onMoveChapter, allowDownload, busy, category, chapters, cover, error, ownerWelcomeNote, ownerWelcomeVoice, paid, priceStars, progress, summary, title, visibility, onAddChapter, onBack, onEditAbout, onEditChapter, onOwnerWelcomeNote, onOwnerWelcomeVoice, onPreview, onPriceStars, onPublish, onSave, onSetting, onToggleChapterAccess, onToggleDownload }: { initialCaptions?: boolean; initialAiLabel?: boolean; updating?: boolean; editingExisting?: boolean; onRemoveChapter: (id: string) => void; onMoveChapter: (id: string, offset: number) => void; allowDownload: boolean; busy: boolean; category: string; chapters: LocalChapter[]; cover: Asset | null; error: string; ownerWelcomeNote: string; ownerWelcomeVoice: Asset | null; paid: boolean; priceStars: number; progress: string; summary: string; title: string; visibility: string; onAddChapter: () => void; onBack: () => void; onEditAbout: () => void; onEditChapter: (id: string) => void; onOwnerWelcomeNote: (value: string) => void; onOwnerWelcomeVoice: (value: Asset | null) => void; onPreview: () => void; onPriceStars: (value: number) => void; onPublish: () => void; onSave: () => void; onSetting: (value: "category" | "cover" | "series" | "people" | "location" | "audience" | "experience") => void; onToggleChapterAccess: (id: string) => boolean; onToggleDownload: () => void }) {
+  const [captions, setCaptions] = useState(initialCaptions);
+  const [aiLabel, setAiLabel] = useState(initialAiLabel);
   const [disclosureOpen, setDisclosureOpen] = useState(false);
   const toggleCaptions = () => setCaptions((value) => { composerDisclosure.captions = !value; return !value; });
   const toggleAiLabel = () => setAiLabel((value) => { composerDisclosure.aiLabel = !value; return !value; });
+  const editControls = editingExisting ? <View>{chapters.map((chapter, index) => <View key={chapter.id} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 }}><Text style={{ color: colors.text, flex: 1 }}>{chapter.title || `Chapter ${index + 1}`}</Text><Pressable disabled={busy || index === 0} accessibilityLabel={`Move chapter ${index + 1} up`} onPress={() => onMoveChapter(chapter.id, -1)}><Ionicons name="arrow-up" color={colors.blue} size={18} /></Pressable><Pressable disabled={busy || index === chapters.length - 1} accessibilityLabel={`Move chapter ${index + 1} down`} onPress={() => onMoveChapter(chapter.id, 1)}><Ionicons name="arrow-down" color={colors.blue} size={18} /></Pressable><Pressable disabled={busy} accessibilityLabel={`Remove chapter ${index + 1}`} onPress={() => onRemoveChapter(chapter.id)}><Ionicons name="trash-outline" color={colors.muted} size={18} /></Pressable></View>)}</View> : null;
   if (paid) return <><View style={s.flowScreen}>
     <FlowHeader onBack={onBack} title="Price & publish" subtitle={title} action={<Pressable onPress={onPreview} style={s.buyerViewPill}><SeenEye color={colors.muted} size={12} /><Text style={s.buyerViewText}>Buyer view</Text></Pressable>} />
     <View style={s.paidStepTrack}><View style={[s.paidStepBar, s.paidStepBarOn]} /><View style={[s.paidStepBar, s.paidStepBarOn]} /><View style={[s.paidStepBar, s.paidStepBarOn]} /></View>
@@ -979,27 +956,27 @@ function SeenReviewStep({ allowDownload, busy, category, chapters, cover, error,
       <View style={s.prototypePriceCard}><View style={s.pricePresets}>{[90, 190, 290, 490].map((amount) => <Pressable key={amount} onPress={() => onPriceStars(amount)} style={[s.prototypePricePreset, priceStars === amount && s.prototypePricePresetOn]}><CoinAmount color={priceStars === amount ? "#09111A" : colors.muted} size={12} value={amount} /></Pressable>)}</View><View style={s.suggestedRow}><Text style={s.suggestedBadge}>SUGGESTED</Text><Text style={s.suggestedText}>Similar Seens sell best at 190–290</Text></View><View style={s.earningsRow}><View><Text style={s.earningsLabel}>You get from each unlock</Text><Text style={s.earningsValue}>${Math.floor(priceStars / 10)}</Text></View><View><Text style={[s.earningsLabel, { textAlign: "right" }]}>100 owners <Text style={s.earningsTotal}>${Math.floor(priceStars / 10) * 100}</Text></Text><Text style={[s.priceAside, { textAlign: "right" }]}>{priceStars === 190 ? "most chosen price" : "you can change it later"}</Text></View></View></View>
       <View style={s.ownerNote}><Text style={s.label}>NOTE FOR OWNERS</Text><Text style={s.ownerNoteHelp}>Everyone who unlocks gets this — on the “It’s yours” screen and in their chat with you.</Text><TextInput maxLength={220} multiline onChangeText={onOwnerWelcomeNote} placeholder="Welcome them in — where should they start?" placeholderTextColor={colors.faint} style={s.ownerNoteInput} textAlignVertical="top" value={ownerWelcomeNote} /><OwnerVoiceHello asset={ownerWelcomeVoice} onChange={onOwnerWelcomeVoice} /></View>
       <View style={s.paidPublishSettings}><ComposeSetting icon="pricetag-outline" label="Category" onPress={() => onSetting("category")} value={category || "Choose"} /><ComposeSetting icon="location-outline" label="Location" onPress={() => onSetting("location")} value={composerDisclosure.location || "Add"} /><ComposeSetting icon="text-outline" label="Captions & AI label" onPress={() => setDisclosureOpen(true)} value={[captions ? "Captions" : "", aiLabel ? "AI label" : ""].filter(Boolean).join(" · ") || "Off"} /><ComposeSetting icon="download-outline" label="PDF copy for owners" onPress={onToggleDownload} toggle value={allowDownload ? "On" : "Off"} /></View>
-      {error ? <Text style={s.error}>{error}</Text> : null}{progress ? <Text style={s.progress}>{progress}</Text> : null}
-      <Pressable disabled={busy} onPress={onPublish} style={[s.continueButton, busy && s.disabled]}>{busy ? <ActivityIndicator color="#07101A" /> : <Text style={s.continueText}>Publish</Text>}</Pressable>
+      {editControls}{error ? <Text style={s.error}>{error}</Text> : null}{progress ? <Text style={s.progress}>{progress}</Text> : null}
+      <Pressable disabled={busy} onPress={onPublish} style={[s.continueButton, busy && s.disabled]}>{busy ? <ActivityIndicator color="#07101A" /> : <Text style={s.continueText}>{updating ? "Publish update" : "Publish"}</Text>}</Pressable>
       <Text style={s.publishFootnote}>Owners keep it forever — new chapters reach them free</Text>
-      <Pressable disabled={busy} onPress={onSave} style={s.paidSaveLater}><Text style={s.paidSaveLaterText}>Save for later</Text></Pressable>
+      <Pressable disabled={busy} onPress={onSave} style={s.paidSaveLater}><Text style={s.paidSaveLaterText}>{editingExisting ? "Save changes" : "Save for later"}</Text></Pressable>
     </ScrollView>
   </View><DisclosureSettingsSheet aiLabel={aiLabel} captions={captions} visible={disclosureOpen} onClose={() => setDisclosureOpen(false)} onToggleAiLabel={toggleAiLabel} onToggleCaptions={toggleCaptions} /></>;
-  return <View style={s.flowScreen}><FlowHeader onBack={onBack} title={paid ? "Price & publish" : "Preview & publish"} subtitle="Seen — a post made of chapters." action={<Pressable disabled={busy} onPress={onSave} style={s.savePill}><Text style={s.savePillText}>Save for later</Text></Pressable>} />
+  return <View style={s.flowScreen}><FlowHeader onBack={onBack} title={paid ? "Price & publish" : "Preview & publish"} subtitle="Seen — a post made of chapters." action={<Pressable disabled={busy} onPress={onSave} style={s.savePill}><Text style={s.savePillText}>{editingExisting ? "Save changes" : "Save for later"}</Text></Pressable>} />
     {paid ? <View style={s.paidStepTrack}><View style={[s.paidStepBar, s.paidStepBarOn]} /><View style={[s.paidStepBar, s.paidStepBarOn]} /><View style={[s.paidStepBar, s.paidStepBarOn]} /></View> : null}
     <ScrollView contentContainerStyle={s.reviewBody} showsVerticalScrollIndicator={false}>
       <Pressable onPress={onEditAbout} style={s.feedPreview}><View style={s.previewByline}><View style={s.avatar}><Text style={s.avatarText}>M</Text></View><Text style={s.handle}>@max</Text><Text style={s.now}>now</Text><Text style={s.feedLabel}>EDIT ›</Text></View><View style={s.previewRow}><View style={s.reviewCover}>{cover?.type.startsWith("image/") ? <Image source={{ uri: cover.uri }} style={StyleSheet.absoluteFill} /> : <LinearGradient colors={["#153D2D", "#0C1714"]} style={StyleSheet.absoluteFill} />}</View><View style={s.feedCopy}><Text style={s.feedTitle}>{title}</Text><Text style={s.feedMeta}>{chapters.length} {chapters.length === 1 ? "chapter" : "chapters"}{paid ? ` · ${priceStars} coins` : ""}</Text>{summary ? <Text numberOfLines={4} style={s.feedSummary}>{summary}</Text> : null}</View></View></Pressable>
       <View style={s.reviewSectionHead}><Text style={s.label}>CHAPTERS</Text><Text style={s.mini}>{chapters.length}/{paid ? 10 : 5} · {paid ? "tap Preview / Locked" : "tap a page to edit"}</Text></View><ScrollView horizontal contentContainerStyle={s.pageStrip} showsHorizontalScrollIndicator={false}>{chapters.map((chapter, index) => <Pressable key={chapter.id} onPress={() => onEditChapter(chapter.id)} style={s.pageCard}><Text style={s.pagePlus}>{String(index + 1).padStart(2, "0")}</Text><Text numberOfLines={3} style={s.pageTitle}>{chapter.title.trim() || `Chapter ${index + 1}`}</Text>{paid ? <Pressable onPress={(event) => { event.stopPropagation(); if (!onToggleChapterAccess(chapter.id)) Alert.alert("Preview required", "A Paid Seen must keep at least one free preview chapter."); }} style={[s.reviewAccessPill, chapter.isPreview && s.reviewAccessPreview]}><Ionicons color={chapter.isPreview ? "#70D49E" : colors.faint} name={chapter.isPreview ? "eye-outline" : "lock-closed-outline"} size={10} /><Text style={[s.reviewAccessText, chapter.isPreview && s.reviewAccessTextPreview]}>{chapter.isPreview ? "Preview" : "Locked"}</Text></Pressable> : null}</Pressable>)}</ScrollView>
       {paid ? <View style={s.priceSummary}><Text style={s.priceTitle}>One-time unlock</Text><Text style={s.priceValue}>◉ {priceStars}</Text><Text style={s.priceHelp}>Preview chapters are free for everyone. Buyers unlock every locked chapter.</Text></View> : null}
       <View style={s.settingsList}><ComposeSetting icon="pricetag-outline" label="Category" onPress={() => onSetting("category")} value={category || "—"} /><ComposeSetting icon="grid-outline" label="Series" onPress={() => onSetting("series")} value="None" /><ComposeSetting icon="people-outline" label="Tag people" onPress={() => onSetting("people")} value="None" /><ComposeSetting icon="location-outline" label="Location" onPress={() => onSetting("location")} value="Add" /><ComposeSetting icon="globe-outline" label="Audience" onPress={() => onSetting("audience")} value={visibility === "PUBLIC" ? "Everyone" : visibility === "FRIENDS" ? "Friends" : "Selected"} /><ComposeSetting icon="text-outline" label="Captions & AI label" onPress={() => setDisclosureOpen(true)} value={[captions ? "Captions" : "", aiLabel ? "AI label" : ""].filter(Boolean).join(" · ") || "Off"} /><ComposeSetting icon="download-outline" label="PDF copy for owners" onPress={onToggleDownload} toggle value={allowDownload ? "On" : "Off"} /></View>
-      {error ? <Text style={s.error}>{error}</Text> : null}{progress ? <Text style={s.progress}>{progress}</Text> : null}
+      {editControls}{error ? <Text style={s.error}>{error}</Text> : null}{progress ? <Text style={s.progress}>{progress}</Text> : null}
       {paid ? <><View style={s.priceControls}>
         <Text style={s.priceTitle}>Choose your price</Text>
         <View style={s.pricePresets}>{[90, 190, 290, 490].map((amount) => <Pressable accessibilityRole="button" key={amount} onPress={() => onPriceStars(amount)} style={[s.pricePreset, priceStars === amount && s.pricePresetOn]}><Text style={[s.pricePresetText, priceStars === amount && s.pricePresetTextOn]}>◉ {amount}</Text></Pressable>)}</View>
         <Text style={s.priceHelp}>Similar Seens sell best at 190–290 coins.</Text>
         <View style={s.earningsRow}><View><Text style={s.earningsLabel}>You get from each unlock</Text><Text style={s.earningsValue}>${Math.floor(priceStars / 10)}</Text></View><View><Text style={[s.earningsLabel, { textAlign: "right" }]}>100 owners</Text><Text style={[s.earningsTotal, { textAlign: "right" }]}>${Math.floor(priceStars / 10) * 100}</Text></View></View>
       </View><View style={s.ownerNote}><Text style={s.label}>NOTE FOR OWNERS</Text><Text style={s.ownerNoteHelp}>Everyone who unlocks gets this on the “It’s yours” screen and in their chat with you.</Text><TextInput maxLength={500} multiline onChangeText={onOwnerWelcomeNote} placeholder="Welcome them in — where should they start?" placeholderTextColor={colors.faint} style={s.ownerNoteInput} textAlignVertical="top" value={ownerWelcomeNote} /><Text style={s.ownerNoteCount}>{ownerWelcomeNote.length}/500</Text></View></> : null}
-      <Pressable onPress={onPreview} style={s.secondaryButton}><Text style={s.secondaryText}>Buyer preview</Text></Pressable><Pressable disabled={busy} onPress={onPublish} style={[s.continueButton, busy && s.disabled]}>{busy ? <ActivityIndicator color="#07101A" /> : <Text style={s.continueText}>{paid ? "Submit for review" : "Publish"}</Text>}</Pressable>
+      <Pressable onPress={onPreview} style={s.secondaryButton}><Text style={s.secondaryText}>Buyer preview</Text></Pressable><Pressable disabled={busy} onPress={onPublish} style={[s.continueButton, busy && s.disabled]}>{busy ? <ActivityIndicator color="#07101A" /> : <Text style={s.continueText}>{updating ? "Publish update" : paid ? "Submit for review" : "Publish"}</Text>}</Pressable>
     </ScrollView>
     <DisclosureSettingsSheet aiLabel={aiLabel} captions={captions} visible={disclosureOpen} onClose={() => setDisclosureOpen(false)} onToggleAiLabel={toggleAiLabel} onToggleCaptions={toggleCaptions} />
   </View>;

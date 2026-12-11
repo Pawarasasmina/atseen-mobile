@@ -1,3 +1,4 @@
+import { useNativeNavigation } from '../components/NativeNavigation';
 import { SeenEye } from '../components/SeenEye';
 import { COIN_IMAGE } from '../components/CoinIcon';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -6,7 +7,7 @@ import { StatusEye } from '../components/StatusEye';
 import { directorySearchHits, includeOfficialSeen } from '../utils/searchPresentation';
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
-import { ActivityIndicator, Alert, BackHandler, Image, Keyboard, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { VideoView, useVideoPlayer } from 'expo-video';
@@ -20,7 +21,7 @@ import { Avatar } from '../components/Avatar';
 import { SeenDetailsScreen } from './SeenDetailsScreen';
 import { CommentsModal } from '../components/wall/CommentsModal';
 import { WallPostCard } from '../components/wall/WallPostCard';
-import { api, resolveMediaUrl, WEB_BASE_URL } from '../services/api';
+import { api, resolveMediaUrl } from '../services/api';
 import { noteAvailability } from '../utils/noteAvailability';
 import { chapterTitle, isPaidSeen, mergeSearchResults, normalizeSearch, searchSection, searchTabsFor } from '../utils/searchPresentation';
 import type { SearchDefaults, SearchHit, SearchResults, SearchType } from '../services/searchTypes';
@@ -104,6 +105,7 @@ function SearchWallPost({ hit, session, onOpen, onRemove }: { hit: SearchHit; se
 }
 
 export function SearchScreen({ session, onClose, returnLabel = 'Discover' }: { session: Session; onClose: () => void; returnLabel?: string }) {
+  const { openAppLink, nativeDestination } = useNativeNavigation();
   const insets = useSafeAreaInsets();
   const defaultType: SearchType = returnLabel === 'Seen' ? 'seens' : returnLabel === 'Wall' ? 'wall_notes' : 'all';
   const [draft, setDraft] = useState(''), [query, setQuery] = useState(''), [type, setType] = useState<SearchType>(defaultType);
@@ -145,7 +147,7 @@ export function SearchScreen({ session, onClose, returnLabel = 'Discover' }: { s
     if (hit.route?.startsWith('/wall/notes/') || hit.route?.startsWith('/posts/')) { setNote(hit); return; }
     if (hit.type === 'seen' || hit.type === 'experience') { setSelected({ id: hit.id, kind: hit.type === 'seen' ? 'SEEN' : 'EXPERIENCE' }); return; }
     if (!hit.route?.startsWith('/') || hit.route.startsWith('//')) return;
-    try { await Linking.openURL(`${WEB_BASE_URL}${hit.route}`); } catch { Alert.alert('Could not open result', 'Please try again.'); }
+    try { await openAppLink(hit.route); } catch { Alert.alert('Could not open result', 'Please try again.'); }
   };
   const loadMore = async () => {
     if (!results?.nextCursor || moreLock.current || loading || !hasSearch) return;
@@ -168,9 +170,9 @@ export function SearchScreen({ session, onClose, returnLabel = 'Discover' }: { s
   const seenResults = freeSeens.length ? <>{sectionHeading('Seen', 'seens')}<SeenResults items={freeSeens} preview={preview} suspended={Boolean(selected)} onOpen={hit => void open(hit)} /></> : null;
   const wallResults = wallItems.length ? <>{sectionHeading('Wall', 'wall_notes')}{wallItems.slice(0, preview ? 2 : undefined).map(hit => <SearchWallPost key={hit.id} hit={hit} session={session} onOpen={hit => void open(hit)} onRemove={(id, authorId) => setRemoved(old => new Set([...old, id, ...(authorId ? [`author:${authorId}`] : [])]))} />)}</> : null;
   const worldResults = !prototypeLayout && worlds?.items?.length ? <>{sectionHeading('Worlds', 'worlds')}{worlds.items.map(hit => <PaidRow key={hit.id} hit={hit} world onOpen={() => void open(hit)} />)}</> : null;
-  if (official) return <OfficialSeenScreen onClose={() => setOfficial(false)} />;
-  if (profile) return <PublicProfileScreen person={profile} session={session} onClose={() => setProfile(null)} />;
-  if (note) return <SearchNoteScreen hit={note} session={session} onClose={() => setNote(null)} />;
+  if (official) return <><OfficialSeenScreen onClose={() => setOfficial(false)} />{nativeDestination}</>;
+  if (profile) return <><PublicProfileScreen person={profile} session={session} onClose={() => setProfile(null)} />{nativeDestination}</>;
+  if (note) return <><SearchNoteScreen hit={note} session={session} onClose={() => setNote(null)} />{nativeDestination}</>;
   return <View style={[s.safe, { paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]}>
     <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={s.page}><View style={s.header}><Pressable accessibilityRole="button" accessibilityLabel={`Back to ${returnLabel}`} onPress={onClose} style={s.back}><Feather name="chevron-left" size={24} color={colors.text} /></Pressable><View style={s.field}><TextInput ref={input} autoFocus accessibilityLabel="Search people, Seens and Wall" placeholder="People, Seens, Wall" placeholderTextColor={colors.faint} value={draft} onChangeText={value => { setDraft(value); if (!value) setType(defaultType); }} maxLength={100} returnKeyType="search" autoCorrect={false} autoCapitalize="none" onSubmitEditing={() => searchFor(draft, type)} style={s.input} />{draft ? <Pressable accessibilityLabel="Clear search" hitSlop={10} onPress={() => { searchFor(''); input.current?.focus(); }}><Feather name="x" color={colors.muted} size={16} /></Pressable> : null}</View></View>
     {query ? <View style={s.tabsWrap}><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs}>{visibleTabs.map(([key, label]) => <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: key === type }} onPress={() => { setType(key); Keyboard.dismiss(); }} style={[s.tab, key === type && s.activeTab]}><Text style={[s.tabText, key === type && s.activeTabText]}>{label}</Text></Pressable>)}</ScrollView></View> : null}
@@ -197,7 +199,7 @@ export function SearchScreen({ session, onClose, returnLabel = 'Discover' }: { s
       {moreError ? <Text style={s.muted}>{moreError}</Text> : null}{results?.nextCursor && !loading ? <Pressable disabled={more} style={s.notice} onPress={() => void loadMore()}>{more ? <ActivityIndicator color={colors.blue} /> : <Text style={s.link}>{moreError ? 'Try again' : 'Load more'}</Text>}</Pressable> : null}
     </View></ScrollView>
     <Modal visible={Boolean(selected)} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setSelected(null)}>{selected ? <SafeAreaProvider><SeenDetailsScreen session={session} initialSeen={selected} onClose={() => setSelected(null)} onFeedUpdate={() => {}} /></SafeAreaProvider> : null}</Modal>
-  </View>;
+  {nativeDestination}</View>;
 }
 
 const s = StyleSheet.create({

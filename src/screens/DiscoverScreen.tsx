@@ -1,9 +1,10 @@
+import { useNativeNavigation } from '../components/NativeNavigation';
 import { SeenEye } from '../components/SeenEye';
 import { useScreenActive } from '../components/RetainedTabs';
 import { useSeenRecommendationTracking } from '../components/useSeenRecommendationTracking';
 import { WorldViewerScreen } from './WorldViewerScreen';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Image, Linking, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Image, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Feather } from '@expo/vector-icons';
@@ -47,6 +48,7 @@ const emptyPeople: DiscoverPerson[] = [];
 const emptyData: DiscoverData = { recommendations: [], following: [] };
 const noop = () => {};
 export function DiscoverScreen({ session, onNavigate }: { session: Session; onNavigate: (key: MainTab) => void }) {
+  const { openAppLink, nativeDestination } = useNativeNavigation();
   const screenActive = useScreenActive();
   const [visibleIds, setVisibleIds] = useState<string[]>([]);
   const onVisible = useRef(({ viewableItems }: { viewableItems: { item: DiscoverPerson | null }[] }) => {
@@ -94,7 +96,7 @@ export function DiscoverScreen({ session, onNavigate }: { session: Session; onNa
   const followedIds = useMemo(() => new Set(following.map(discoverId)), [following]);
   const suggestions = useMemo(() => uniqueDiscoverPeople([...(data.following || []).filter(person => person.following === false || person.isFollowing === false), ...recommendations]).filter(person => !followedIds.has(discoverId(person)) && !discoverFollowing(person)).slice(0, 10), [data.following, recommendations, followedIds]);
   const strip = useMemo(() => [...following, ...suggestions], [following, suggestions]);
-  const openWeb = async (path: string) => { const worldMatch = path.match(/(?:^|\/)world\/([^/?#]+)/); if (worldMatch) { setViewWorldId(decodeURIComponent(worldMatch[1])); return; } try { await Linking.openURL(`${WEB_BASE_URL}${path}`); } catch { Alert.alert('Could not open page', 'Please try again.'); } };
+  const openWeb = async (path: string) => { const match = path.match(/(?:^|\/)world\/([^/?#]+)/); if (match) { setViewWorldId(decodeURIComponent(match[1])); return; } await openAppLink(path); };
   const openProfile = useCallback((person: DiscoverPerson) => { setStoryPeople(null); setProfilePerson(person); }, []);
   const openChat = (person: DiscoverPerson) => setConversation({ id: discoverId(person), participant: { ...person, id: discoverId(person), name: discoverName(person), username: discoverUsername(person) }, status: 'ACTIVE' });
   const openStories = useCallback((people: DiscoverPerson[], index: number) => { setStoryIndex(index); setStoryPeople(people); }, []);
@@ -130,8 +132,8 @@ export function DiscoverScreen({ session, onNavigate }: { session: Session; onNa
     if (rows.length > 1 && rows.length % 2 && !data.pagination?.hasMore) rows.push(null);
     return rows;
   }, [recommendations, data.pagination?.hasMore]);
-  if (viewWorldId) return <WorldViewerScreen id={viewWorldId} session={session} onClose={() => setViewWorldId('')} />;
-  if (profilePerson) return <PublicProfileScreen person={profilePerson} session={session} onClose={() => setProfilePerson(null)} onRelationshipChange={() => void load(true)} />;
+  if (viewWorldId) return <><WorldViewerScreen id={viewWorldId} session={session} onClose={() => setViewWorldId('')} />{nativeDestination}</>;
+  if (profilePerson) return <><PublicProfileScreen person={profilePerson} session={session} onClose={() => setProfilePerson(null)} onRelationshipChange={() => void load(true)} />{nativeDestination}</>;
 
   return <SafeAreaView style={s.safe}><View style={s.screen}><FlatList initialNumToRender={8} maxToRenderPerBatch={4} windowSize={7} ref={list} onViewableItemsChanged={onVisible} viewabilityConfig={viewability} data={items} numColumns={2} columnWrapperStyle={s.columns} contentContainerStyle={s.list} keyExtractor={item => item ? discoverId(item) : 'invite'} ListHeaderComponent={header} onEndReached={() => { if (!error) void loadMore(); }} onEndReachedThreshold={.5} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={colors.blue} />} renderItem={({ item, index }) => item ? <PortraitCard active={screenActive && !search && !actions && !storyPeople && !conversation && visibleIds.includes(discoverId(item))} accessToken={session.accessToken} person={item} onOpen={openRecommendation} onActions={showPersonActions} /> : <Pressable accessibilityRole="button" onPress={invite} style={[s.card, s.invite]}><View style={s.invitePlus}><Feather name="plus" size={22} color={colors.blue} /></View><Text style={s.inviteTitle}>Invite a friend</Text><Text style={s.inviteText}>Discover grows with real{'\n'}people you know</Text></Pressable>}
     ListEmptyComponent={<View style={s.empty}>{loading ? <ActivityIndicator color={colors.blue} /> : <><SeenEye size={32} color={colors.blue} /><Text style={s.emptyTitle}>{error ? 'We could not load Discover' : 'No recommendations yet'}</Text><Text style={s.emptyCopy}>{error || 'You’re caught up for now. Refresh suggestions or search for people.'}</Text><Pressable onPress={() => void load(true)}><Text style={s.link}>Refresh suggestions</Text></Pressable><Pressable onPress={() => setSearch(true)}><Text style={s.link}>Search people</Text></Pressable></>}</View>}
@@ -140,7 +142,7 @@ export function DiscoverScreen({ session, onNavigate }: { session: Session; onNa
     {actions ? <ProfileSheet title={`@${discoverUsername(actions) || discoverName(actions)}`} onClose={() => { if (!busy) setActions(null); }}>{busy ? <ActivityIndicator color={colors.blue} /> : null}{preview ? <><Text style={s.previewCopy}>{actions.preview?.happeningNow || actions.preview?.quote || discoverReason(actions)}</Text><SheetRow title="Open profile" onPress={() => { openProfile(actions); setActions(null); }} /></> : <><SheetRow disabled={busy || !discoverUsername(actions)} title={discoverFollowing(actions) ? 'Unfollow' : 'Follow'} onPress={() => void runAction('follow')} /><SheetRow disabled={busy} title="Message" onPress={() => { openChat(actions); setActions(null); }} />{actions.world || actions.featuredOffer ? <SheetRow title="View World" onPress={() => { const world = actions.world || actions.featuredOffer; void openWeb(world?.route || `/world/${encodeURIComponent(world?.id || '')}`); setActions(null); }} /> : null}<SheetRow title="Preview" onPress={() => setPreview(true)} /></>}<SheetRow disabled={busy} title="Not interested" onPress={() => void runAction('hide')} /></ProfileSheet> : null}
     {storyPeople ? <DiscoverStories people={storyPeople} initialPersonIndex={storyIndex} onMuted={(creatorId) => { setData(old => ({ ...old, following: old.following.filter(person => discoverId(person) !== creatorId), recommendations: old.recommendations.filter(person => discoverId(person) !== creatorId) })); void load(true); }} session={session} onClose={() => setStoryPeople(null)} onProfile={openProfile} onViewed={(id) => setData(old => ({ ...old, following: old.following.map(person => { const stories = person.stories?.map(story => story.id === id ? { ...story, viewed: true } : story); return { ...person, stories, hasUnseenStory: stories?.length ? stories.some(story => !story.viewed) : person.hasUnseenStory }; }) }))} /> : null}
     <ChatModal conversation={conversation} session={session} onClose={() => setConversation(null)} onRefresh={noop} /><Modal visible={search} animationType="slide" onRequestClose={() => setSearch(false)}>{search ? <SearchScreen session={session} onClose={() => setSearch(false)} /> : null}</Modal>
-  </View></SafeAreaView>;
+  </View>{nativeDestination}</SafeAreaView>;
 }
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg }, screen: { flex: 1 }, list: { paddingBottom: 8 },
