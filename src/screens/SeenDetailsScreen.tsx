@@ -1,3 +1,4 @@
+import { PublicProfileScreen } from './PublicProfileScreen';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -102,6 +103,7 @@ function EngagementBar({ accessToken, engagement, id, onComment, onReact, onRun,
 }
 
 export function SeenDetailsScreen({ initialSeen, onClose, onFeedUpdate, session }: { initialSeen?: Seen | null; onClose: () => void; onFeedUpdate: (id: string, engagement: Engagement, publication?: Seen) => void; session: Session }) {
+  const [creatorProfile, setCreatorProfile] = useState<NonNullable<Seen['creator']> | null>(null);
   const id = seenId(initialSeen);
   const [seen, setSeen] = useState<Seen | null>(initialSeen || null);
   const [engagement, setEngagement] = useState<Engagement>(initialSeen?.engagement || emptyEngagement);
@@ -135,9 +137,9 @@ export function SeenDetailsScreen({ initialSeen, onClose, onFeedUpdate, session 
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true; });
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { if (creatorProfile) setCreatorProfile(null); else onClose(); return true; });
     return () => subscription.remove();
-  }, [onClose]);
+  }, [onClose, creatorProfile]);
   useEffect(() => {
     if (!id || tracked.current === id) return;
     tracked.current = id;
@@ -155,11 +157,12 @@ export function SeenDetailsScreen({ initialSeen, onClose, onFeedUpdate, session 
     catch (reason) { setNotice(reason instanceof Error ? reason.message : 'Could not update this Seen.'); }
     finally { setPending(''); }
   };
+  if (creatorProfile) return <PublicProfileScreen person={creatorProfile} session={session} onClose={() => setCreatorProfile(null)} />;
   if (!id) return <SafeAreaView style={styles.safe}><ScreenState title="This Seen is not available." onPress={onClose} action="Back" /></SafeAreaView>;
 
   if (seen?.kind !== 'EXPERIENCE') return <SafeAreaView style={styles.safe}><View style={styles.screen}>
     <View style={styles.header}><Pressable accessibilityLabel="Back" hitSlop={12} onPress={onClose}><Ionicons name="chevron-back" size={24} color={colors.text} /></Pressable><Text numberOfLines={1} style={[styles.headerTitle, { flex: 1, marginLeft: 12 }]}>Seen</Text></View>
-    {loading ? <DetailSkeleton /> : error ? <ScreenState icon="eye-outline" title="Could not load Seen" message={error} onPress={load} /> : seen ? <ScrollView onScrollBeginDrag={hideSeenArrows} onMomentumScrollBegin={hideSeenArrows}><SeenCard accessToken={session.accessToken} viewerId={String(session.user.id || session.user._id || '')} item={{ ...seen, engagement }} onPublicationChange={(publication) => { setSeen((old) => old ? { ...old, ...publication } : publication); onFeedUpdate(id, engagement, publication); }} onEngagementChange={(_, next) => updateEngagement(next)} /></ScrollView> : null}
+    {loading ? <DetailSkeleton /> : error ? <ScreenState icon="eye-outline" title="Could not load Seen" message={error} onPress={load} /> : seen ? <ScrollView onScrollBeginDrag={hideSeenArrows} onMomentumScrollBegin={hideSeenArrows}><SeenCard onProfile={setCreatorProfile} accessToken={session.accessToken} viewerId={String(session.user.id || session.user._id || '')} item={{ ...seen, engagement }} onPublicationChange={(publication) => { setSeen((old) => old ? { ...old, ...publication } : publication); onFeedUpdate(id, engagement, publication); }} onEngagementChange={(_, next) => updateEngagement(next)} /></ScrollView> : null}
   </View></SafeAreaView>;
 
   return <SafeAreaView style={styles.safe}>

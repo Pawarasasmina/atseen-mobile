@@ -1,3 +1,5 @@
+import { SeenCommentReactionButton } from './CommentReactionButton';
+import { SeenReactionPicker } from './SeenReactionPicker';
 import { MemberBadges } from './MemberBadges';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -8,23 +10,6 @@ import { colors } from '../theme';
 import type { Engagement, SeenComment } from '../types';
 import { seenReactions } from '../utils/seenReactions';
 
-export const legacyReactions = [
-  { key: 'LIKE', label: 'Support', icon: '🤝' },
-  { key: 'LOVE', label: 'Love', icon: '❤️' },
-  { key: 'FIRE', label: 'Fire', icon: '🔥' },
-  { key: 'CLAP', label: 'Clap', icon: '👏' },
-  { key: 'LAUGH', label: 'Laugh', icon: '😂' },
-  { key: 'SEE_YOU', label: 'I see you', icon: '👁️' },
-  { key: 'WOW', label: 'Surprised', icon: '😮' },
-  { key: 'TEARY', label: 'Moved', icon: '🥹' },
-  { key: 'ADMIRE', label: 'Adore', icon: '😍' },
-  { key: 'SAD', label: 'Sad', icon: '😢' },
-  { key: 'HUG', label: 'Hug', icon: '🫂' },
-  { key: 'STRONG', label: 'Strong', icon: '💪' },
-  { key: 'PRAY', label: 'Respect', icon: '🙏' },
-  { key: 'HUNDRED', label: 'One hundred', icon: '💯' },
-  { key: 'SPARKLES', label: 'Sparkles', icon: '✨' },
-] as const;
 export const reactions = seenReactions;
 
 export function ReactionSummary({ engagement }: { engagement: Engagement }) {
@@ -40,27 +25,13 @@ export function EngagementSheet({ accessToken, engagement, id, inlineComments = 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [replyTo, setReplyTo] = useState<SeenComment | null>(null);
-  const [reactionTarget, setReactionTarget] = useState<SeenComment | null>(null);
+
 
   useEffect(() => {
-    if (mode !== 'comments') { setReplyTo(null); setReactionTarget(null); if (mode) setError(''); return; }
+    if (mode !== 'comments') { setReplyTo(null); if (mode) setError(''); return; }
     setLoading(true); setError('');
     api.getSeenEngagement(id, accessToken).then((result) => onUpdate(result.engagement)).catch((reason) => setError(reason instanceof Error ? reason.message : 'Could not load comments.')).finally(() => setLoading(false));
   }, [accessToken, id, mode]);
-
-  const chooseReaction = async (key: string) => {
-    if (busy) return;
-    setBusy(key); setError('');
-    try {
-      const result = engagement.viewerReaction === key
-        ? await api.removeSeenReaction(id, accessToken)
-        : await api.reactToSeen(id, key, accessToken);
-      onUpdate(result.engagement);
-      onClose();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not save your reaction.');
-    } finally { setBusy(''); }
-  };
 
   const submitComment = async () => {
     const value = text.trim();
@@ -74,11 +45,11 @@ export function EngagementSheet({ accessToken, engagement, id, inlineComments = 
     } finally { setBusy(''); }
   };
 
+  if (mode === 'reactions') return <SeenReactionPicker visible id={id} accessToken={accessToken} engagement={engagement} onUpdate={onUpdate} onClose={onClose} />;
   if (inlineComments && mode === 'comments') return <View style={styles.inlineCommentPanel}>
     <View style={styles.inlineTitleRow}><Text style={styles.title}>Comments</Text><Text style={styles.total}>{engagement.commentCount || 0}</Text><View style={{ flex: 1 }} /><Pressable accessibilityLabel="Close comments" onPress={onClose} style={styles.close}><Ionicons color={colors.muted} name="close" size={20} /></Pressable></View>
-    {loading ? <ActivityIndicator color={colors.blue} style={styles.inlineLoader} /> : <FlatList contentContainerStyle={styles.inlineComments} data={engagement.comments || []} keyExtractor={(item, index) => item.id || String(index)} ListEmptyComponent={<Text style={styles.inlineEmpty}>Be the first to comment.</Text>} nestedScrollEnabled={false} renderItem={({ item }) => <CommentRow item={item} onReact={setReactionTarget} onReply={setReplyTo} />} scrollEnabled={false} />}
+    {loading ? <ActivityIndicator color={colors.blue} style={styles.inlineLoader} /> : <FlatList contentContainerStyle={styles.inlineComments} data={engagement.comments || []} keyExtractor={(item, index) => item.id || String(index)} ListEmptyComponent={<Text style={styles.inlineEmpty}>Be the first to comment.</Text>} nestedScrollEnabled={false} renderItem={({ item }) => <CommentRow item={item} reactionProps={{ id, accessToken, onUpdate }} onReply={setReplyTo} />} scrollEnabled={false} />}
     {error ? <Text style={styles.error}>{error}</Text> : null}
-    {reactionTarget ? <View style={styles.commentReactionPicker}>{reactions.map((reaction) => <Pressable accessibilityLabel={`React with ${reaction.label}`} disabled={Boolean(busy)} key={reaction.key} onPress={async () => { if (busy) return; setBusy(`comment-${reaction.key}`); try { const result = reactionTarget.viewerReaction === reaction.key ? await api.removeSeenCommentReaction(id, reactionTarget.id, accessToken) : await api.reactToSeenComment(id, reactionTarget.id, reaction.key, accessToken); onUpdate(result.engagement); setReactionTarget(null); } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not react to comment.'); } finally { setBusy(''); } }} style={[styles.commentReactionChoice, reactionTarget.viewerReaction === reaction.key && styles.commentReactionSelected]}><Text style={styles.commentReactionEmoji}>{reaction.icon}</Text></Pressable>)}</View> : null}
     {replyTo ? <View style={styles.replying}><Text numberOfLines={1} style={styles.replyingText}>Replying to <Text style={styles.replyingName}>{replyTo.author?.name || 'User'}</Text></Text><Pressable accessibilityLabel="Cancel reply" onPress={() => setReplyTo(null)}><Ionicons color={colors.faint} name="close" size={17} /></Pressable></View> : null}
     <View style={styles.composer}><TextInput maxLength={500} multiline onChangeText={setText} placeholder="Add a comment…" placeholderTextColor={colors.faint} style={styles.input} value={text} /><Pressable accessibilityLabel="Send comment" disabled={!text.trim() || Boolean(busy)} onPress={submitComment} style={[styles.send, (!text.trim() || Boolean(busy)) && styles.sendDisabled]}>{busy === 'comment' ? <ActivityIndicator color="#07101A" size="small" /> : <Ionicons color="#07101A" name="arrow-up" size={18} />}</Pressable></View>
   </View>;
@@ -86,38 +57,21 @@ export function EngagementSheet({ accessToken, engagement, id, inlineComments = 
   return <Modal animationType="slide" onRequestClose={onClose} presentationStyle="overFullScreen" transparent visible={Boolean(mode)}>
     <SafeAreaView style={styles.overlay}>
       <Pressable accessibilityLabel="Close" onPress={onClose} style={StyleSheet.absoluteFill} />
-      {mode === 'reactions' ? <View style={styles.reactionSheet}>
-        <View style={styles.handle} />
-        <View style={styles.reactionGrid}>
-          {reactions.map((reaction) => {
-            const selected = engagement.viewerReaction === reaction.key;
-            const count = engagement.reactionBreakdown?.[reaction.key] || 0;
-            return <Pressable accessibilityLabel={`${selected ? 'Remove' : 'React with'} ${reaction.label}`} disabled={Boolean(busy)} key={reaction.key} onPress={() => chooseReaction(reaction.key)} style={[styles.reaction, selected && styles.reactionSelected]}>
-              {busy === reaction.key ? <ActivityIndicator color={colors.blue} size="small" /> : <Text style={styles.emoji}>{reaction.icon}</Text>}
-              <Text style={[styles.reactionCount, selected && styles.reactionCountSelected, !count && styles.hiddenCount]}>{count || '•'}</Text>
-            </Pressable>;
-          })}
-        </View>
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-        <Text style={styles.hint}>One reaction — make it yours</Text>
-      </View> : null}
       {mode === 'comments' ? <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.commentSheet}>
         <View style={styles.handle} />
         <View style={styles.titleRow}><Text style={styles.title}>Comments</Text><Text style={styles.total}>{engagement.commentCount || 0}</Text><Text numberOfLines={1} style={styles.sheetContext}>{title}</Text><Pressable accessibilityLabel="Close comments" onPress={onClose} style={styles.close}><Ionicons color={colors.muted} name="close" size={20} /></Pressable></View>
-        {loading ? <ActivityIndicator color={colors.blue} style={styles.commentLoader} /> : <FlatList contentContainerStyle={styles.comments} data={engagement.comments || []} keyExtractor={(item, index) => item.id || String(index)} ListEmptyComponent={<Text style={styles.empty}>Be the first to comment.</Text>} renderItem={({ item }) => <CommentRow item={item} onReact={setReactionTarget} onReply={setReplyTo} />} />}
+        {loading ? <ActivityIndicator color={colors.blue} style={styles.commentLoader} /> : <FlatList contentContainerStyle={styles.comments} data={engagement.comments || []} keyExtractor={(item, index) => item.id || String(index)} ListEmptyComponent={<Text style={styles.empty}>Be the first to comment.</Text>} renderItem={({ item }) => <CommentRow item={item} reactionProps={{ id, accessToken, onUpdate }} onReply={setReplyTo} />} />}
         {error ? <Text style={styles.error}>{error}</Text> : null}
-        {reactionTarget ? <View style={styles.commentReactionPicker}>{reactions.map((reaction) => <Pressable accessibilityLabel={`React with ${reaction.label}`} disabled={Boolean(busy)} key={reaction.key} onPress={async () => { if (busy) return; setBusy(`comment-${reaction.key}`); try { const result = reactionTarget.viewerReaction === reaction.key ? await api.removeSeenCommentReaction(id, reactionTarget.id, accessToken) : await api.reactToSeenComment(id, reactionTarget.id, reaction.key, accessToken); onUpdate(result.engagement); setReactionTarget(null); } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not react to comment.'); } finally { setBusy(''); } }} style={[styles.commentReactionChoice, reactionTarget.viewerReaction === reaction.key && styles.commentReactionSelected]}><Text style={styles.commentReactionEmoji}>{reaction.icon}</Text></Pressable>)}</View> : null}
-        {replyTo ? <View style={styles.replying}><Text numberOfLines={1} style={styles.replyingText}>Replying to <Text style={styles.replyingName}>{replyTo.author?.name || 'User'}</Text></Text><Pressable accessibilityLabel="Cancel reply" onPress={() => setReplyTo(null)}><Ionicons color={colors.faint} name="close" size={17} /></Pressable></View> : null}
+            {replyTo ? <View style={styles.replying}><Text numberOfLines={1} style={styles.replyingText}>Replying to <Text style={styles.replyingName}>{replyTo.author?.name || 'User'}</Text></Text><Pressable accessibilityLabel="Cancel reply" onPress={() => setReplyTo(null)}><Ionicons color={colors.faint} name="close" size={17} /></Pressable></View> : null}
         <View style={styles.composer}><TextInput maxLength={500} multiline onChangeText={setText} placeholder="Add a comment…" placeholderTextColor={colors.faint} style={styles.input} value={text} /><Pressable accessibilityLabel="Send comment" disabled={!text.trim() || Boolean(busy)} onPress={submitComment} style={styles.send}>{busy === 'comment' ? <ActivityIndicator color="#07101A" size="small" /> : <Ionicons color="#07101A" name="arrow-up" size={18} />}</Pressable></View>
       </KeyboardAvoidingView> : null}
     </SafeAreaView>
   </Modal>;
 }
 
-function CommentRow({ item, nested = false, onReact, onReply }: { item: SeenComment; nested?: boolean; onReact: (item: SeenComment) => void; onReply: (item: SeenComment) => void }) {
+function CommentRow({ item, nested = false, reactionProps, onReply }: { item: SeenComment; nested?: boolean; reactionProps: { id: string; accessToken: string; onUpdate: (engagement: Engagement) => void }; onReply: (item: SeenComment) => void }) {
   const name = item.author?.name || item.author?.username || 'User';
-  const icons = (item.topReactions || []).slice(0, 3).map((key) => reactions.find((reaction) => reaction.key === key)?.icon).join('') || '🤝';
-  return <View style={nested ? styles.replyIndent : undefined}><View style={styles.comment}>{item.author?.avatar ? <Image source={{ uri: resolveMediaUrl(item.author.avatar) }} style={styles.avatarImage} /> : <View style={styles.avatar}><Text style={styles.initial}>{name[0]?.toUpperCase()}</Text></View>}<View style={styles.commentCopy}><View style={styles.commentHead}><Text style={styles.commentName}>{name}</Text><MemberBadges user={item.author} /><Text style={styles.commentTime}>{relativeTime(item.createdAt)}</Text></View><Text style={styles.commentText}>{item.text}</Text><View style={styles.commentActions}><Pressable onPress={() => onReact(item)} style={styles.commentReaction}><Text style={styles.commentReactionSmall}>{icons}</Text><Text style={[styles.commentActionText, item.viewerReaction && styles.commentActionActive]}>{item.reactionCount || 0}</Text></Pressable>{nested ? null : <Pressable onPress={() => onReply(item)}><Text style={styles.commentActionText}>Reply</Text></Pressable>}</View></View></View>{(item.replies || []).map((reply) => <CommentRow item={reply} key={reply.id} nested onReact={onReact} onReply={onReply} />)}</View>;
+  return <View style={nested ? styles.replyIndent : undefined}><View style={styles.comment}>{item.author?.avatar ? <Image source={{ uri: resolveMediaUrl(item.author.avatar) }} style={styles.avatarImage} /> : <View style={styles.avatar}><Text style={styles.initial}>{name[0]?.toUpperCase()}</Text></View>}<View style={styles.commentCopy}><View style={styles.commentHead}><Text style={styles.commentName}>{name}</Text><MemberBadges user={item.author} /><Text style={styles.commentTime}>{relativeTime(item.createdAt)}</Text></View><Text style={styles.commentText}>{item.text}</Text><View style={styles.commentActions}><SeenCommentReactionButton item={item} {...reactionProps} />{nested ? null : <Pressable onPress={() => onReply(item)}><Text style={styles.commentActionText}>Reply</Text></Pressable>}</View></View></View>{(item.replies || []).map((reply) => <CommentRow item={reply} key={reply.id} nested reactionProps={reactionProps} onReply={onReply} />)}</View>;
 }
 
 function relativeTime(value?: string) { if (!value) return ''; const seconds = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 1000)); if (seconds < 60) return 'now'; if (seconds < 3600) return `${Math.floor(seconds / 60)}m`; if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`; return `${Math.floor(seconds / 86400)}d`; }

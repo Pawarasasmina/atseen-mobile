@@ -1,14 +1,15 @@
+import { StoryCubePager } from './StoryCubePager';
+import { StoryReactionButton } from './StoryReactionButton';
 import { WallNoteScreen } from '../screens/WallNoteScreen';
 import { sharedNoteId, sharedNoteFrame } from '../utils/sharedNoteStory';
 import { ticketStoryRoute, ticketStoryFrame } from '../utils/memberTicket';
 import { growStoryRoute } from '../utils/growShare';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Image, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { Avatar } from './Avatar';
-import { StoryHeart } from './StoryHeart';
 import { StoryEditorOverlays, StorySticker } from './StoryEditorOverlays';
 import { StoryActions } from './StoryActions';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -21,7 +22,7 @@ import type { DiscoverPerson, DiscoverStory, Session, WallPost } from '../types'
 function StoryVideo({ uri, paused, muted, onProgress, onEnd, onError, fit = 'cover', framing, width = 375, height = 667 }: { uri: string; framing?: import('../utils/storyEditor').StoryEditorData['transform']; width?: number; height?: number; fit?: 'cover' | 'contain'; paused: boolean; muted: boolean; onProgress: (value: number) => void; onEnd: () => void; onError: () => void }) {
   const player = useVideoPlayer(uri, video => { video.muted = true; video.timeUpdateEventInterval = .1; });
   const callbacks = useRef({ onProgress, onEnd, onError }); callbacks.current = { onProgress, onEnd, onError };
-  useEffect(() => { if (paused) player.pause(); else player.play(); }, [paused, player]);
+  useEffect(() => { if (paused) player.pause(); else { if (player.duration > 0 && player.currentTime >= player.duration - .05) player.currentTime = 0; player.play(); } }, [paused, player]);
   useEffect(() => { player.muted = muted; }, [player, muted]);
   useEffect(() => {
     const end = player.addListener('playToEnd', () => callbacks.current.onEnd());
@@ -29,7 +30,7 @@ function StoryVideo({ uri, paused, muted, onProgress, onEnd, onError, fit = 'cov
     const status = player.addListener('statusChange', ({ status }) => { if (status === 'error') callbacks.current.onError(); });
     return () => { end.remove(); time.remove(); status.remove(); };
   }, [player]);
-  return <VideoView player={player} style={[StyleSheet.absoluteFill, framing && { transform: [{ translateX: framing.translateX / 100 * width }, { translateY: framing.translateY / 100 * height }, { scale: framing.scale }] }]} contentFit={fit} nativeControls={false} />;
+  return <VideoView surfaceType="textureView" player={player} style={[StyleSheet.absoluteFill, framing && { transform: [{ translateX: framing.translateX / 100 * width }, { translateY: framing.translateY / 100 * height }, { scale: framing.scale }] }]} contentFit={fit} nativeControls={false} />;
 }
 
 function SharedWorldDestination({ id, session, onClose }: { id: string; session: Session; onClose: () => void }) {
@@ -39,7 +40,17 @@ function SharedWorldDestination({ id, session, onClose }: { id: string; session:
   return <Modal visible animationType="slide" onRequestClose={() => closeRequest.current?.()}><WorldViewerScreen id={id} session={session} onClose={onClose} closeRequest={closeRequest} /></Modal>;
 }
 
-export function DiscoverStories({ people, initialPersonIndex, session, onClose, onProfile, onViewed, onMuted, onPostUpdate }: { people: DiscoverPerson[]; initialPersonIndex: number; session: Session; onClose: () => void; onProfile: (person: DiscoverPerson) => void; onViewed: (id: string) => void; onMuted?: (creatorId: string) => void; onPostUpdate?: (post: WallPost) => void }) {
+type StoriesProps = { people: DiscoverPerson[]; initialPersonIndex: number; session: Session; onClose: () => void; onProfile: (person: DiscoverPerson) => void; onViewed: (id: string) => void; onMuted?: (creatorId: string) => void; onPostUpdate?: (post: WallPost) => void };
+export function DiscoverStories(props: StoriesProps) {
+  const closeRequest = useRef(props.onClose);
+  return <Modal visible presentationStyle="fullScreen" statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={() => closeRequest.current()}>
+    <StoryCubePager count={props.people.length} initialIndex={props.initialPersonIndex} onEnd={props.onClose} renderPage={page => <PersonStories {...props} initialPersonIndex={page.index} active={page.active} direction={page.direction} nextPerson={page.next} previousPerson={page.previous} onInteractionChange={page.onInteractionChange} closeRequest={closeRequest} />} />
+  </Modal>;
+}
+function PersonStories({ people, initialPersonIndex, session, onClose, onProfile, onViewed, onMuted, onPostUpdate, active, direction, nextPerson, previousPerson, onInteractionChange, closeRequest }: StoriesProps & {
+  active: boolean; direction: number; nextPerson: () => void; previousPerson: () => void;
+  onInteractionChange: (blocked: boolean) => void; closeRequest: { current: () => void };
+}) {
   // Use the app window's insets outside the native modal so images and videos
   // share explicit padding below the status bar and above the home indicator.
   const insets = useSafeAreaInsets();
@@ -49,15 +60,18 @@ export function DiscoverStories({ people, initialPersonIndex, session, onClose, 
   const [mediaSize, setMediaSize] = useState({ width: 360, height: 640 });
   const [imageRatio, setImageRatio] = useState(9 / 16);
   const [panel, setPanel] = useState<'menu' | 'share' | null>(null), [muted, setMuted] = useState(true);
-  const [personIndex, setPersonIndex] = useState(initialPersonIndex), [index, setIndex] = useState(0), [stories, setStories] = useState<DiscoverStory[]>([]);
+  const previouslyActive = useRef(false), backwardEntry = useRef(false);
+  const personIndex = initialPersonIndex;
+  const [index, setIndex] = useState(0), [stories, setStories] = useState<DiscoverStory[]>([]);
   const [loading, setLoading] = useState(true), [error, setError] = useState(''), [retry, setRetry] = useState(0), [progress, setProgress] = useState(0);
   const [held, setHeld] = useState(false), [reply, setReply] = useState(''), [focused, setFocused] = useState(false), [sending, setSending] = useState(false), [foreground, setForeground] = useState(AppState.currentState === 'active');
   const [mediaReady, setMediaReady] = useState(false), [mediaFailed, setMediaFailed] = useState(false), longPress = useRef(false);
   const person = people[personIndex], story = stories[index], callbacks = useRef({ onClose, onProfile, onViewed });
   callbacks.current = { onClose, onProfile, onViewed };
-  const [heartBurst, setHeartBurst] = useState(0), [reactionToast, setReactionToast] = useState('');
+  const [reactionPanelOpen, setReactionPanelOpen] = useState(false);
+  const [reactionToast, setReactionToast] = useState('');
   const sendLock = useRef(false), currentStory = useRef(story?.id); currentStory.current = story?.id;
-  useEffect(() => { setHeartBurst(0); setReactionToast(''); }, [story?.id]);
+  useEffect(() => { setReactionPanelOpen(false); setReactionToast(''); }, [story?.id]);
   useEffect(() => { if (!reactionToast) return; const timer = setTimeout(() => setReactionToast(''), 1600); return () => clearTimeout(timer); }, [reactionToast]);
   const viewed = useRef(new Set<string>()), actionBusy = useRef(false);
   useEffect(() => { const sub = AppState.addEventListener('change', state => setForeground(state === 'active')); return () => sub.remove(); }, []);
@@ -69,7 +83,7 @@ export function DiscoverStories({ people, initialPersonIndex, session, onClose, 
         const result = person.stories?.length ? { items: person.stories } : await api.discoverStories(discoverId(person));
         if (cancelled) return;
         const items = result.items || result.stories || [];
-        if (!items.length) { callbacks.current.onProfile(person); return; }
+        if (!items.length) { setError('No stories are available for this user.'); return; }
         setStories(items); const first = items.findIndex(item => !item.viewed && !viewed.current.has(item.id)); setIndex(Math.max(0, first));
       } catch (cause) { if (!cancelled) setError(cause instanceof Error ? cause.message : 'Could not load stories.'); }
       finally { if (!cancelled) setLoading(false); }
@@ -79,48 +93,49 @@ export function DiscoverStories({ people, initialPersonIndex, session, onClose, 
   const next = useCallback(() => {
     setProgress(0);
     if (index + 1 < stories.length) setIndex(index + 1);
-    else if (personIndex + 1 < people.length) setPersonIndex(personIndex + 1);
-    else callbacks.current.onClose();
-  }, [index, stories.length, personIndex, people.length]);
-  const previous = () => { setProgress(0); if (index > 0) setIndex(index - 1); else if (personIndex > 0) setPersonIndex(personIndex - 1); };
+    else nextPerson();
+  }, [index, stories.length, nextPerson]);
+  const previous = () => { setProgress(0); if (index > 0) setIndex(index - 1); else previousPerson(); };
   useEffect(() => { setProgress(0); setReply(''); setMediaReady(false); setMediaFailed(false); }, [story?.id]);
+  const startingBackward = active && direction < 0 && (!previouslyActive.current || backwardEntry.current) && stories.length > 0 && index !== stories.length - 1;
+  useLayoutEffect(() => {
+    if (active && !previouslyActive.current) backwardEntry.current = direction < 0;
+    previouslyActive.current = active;
+    if (active && backwardEntry.current && stories.length) {
+      setIndex(stories.length - 1); setProgress(0); backwardEntry.current = false;
+    }
+  }, [active, direction, stories.length]);
   useEffect(() => {
-    if (!story?.id || viewed.current.has(story.id)) return;
+    if (!active || startingBackward || !story?.id || viewed.current.has(story.id)) return;
     const id = story.id;
     api.markStoryViewed(id, session.accessToken).then(() => { viewed.current.add(id); callbacks.current.onViewed(id); }).catch(() => undefined);
-  }, [story?.id, session.accessToken]);
-  const paused = Boolean(sharedWorld) || Boolean(notePost) || held || focused || sending || !foreground || Boolean(panel);
+  }, [active, startingBackward, story?.id, session.accessToken]);
+  const paused = !active || startingBackward || reactionPanelOpen || Boolean(sharedWorld) || Boolean(notePost) || held || focused || sending || !foreground || Boolean(panel);
   useEffect(() => {
     if (!story || paused || loading || error || mediaFailed || story.mediaType === 'video' || (!mediaReady && Boolean(story.mediaUrl || story.image || story.thumbnailUrl))) return;
     const timer = setInterval(() => setProgress(value => Math.min(1, value + 50 / (Math.max(1, story.duration || (story.mediaType === 'video' ? 15 : 5)) * 1000))), 50);
     return () => clearInterval(timer);
   }, [story, paused, loading, error, mediaReady, mediaFailed]);
   useEffect(() => { if (progress >= 1 && !paused) next(); }, [progress, next, paused]);
-  const send = async (reaction?: string) => {
-    if (!story || sendLock.current || (!reaction && !reply.trim()) || (reaction && story.allowReactions === false)) return;
-    const id = story.id, previousReaction = story.viewerReaction, nextReaction = previousReaction ? '' : reaction;
-    sendLock.current = true; setSending(true);
-    if (reaction) {
-      setStories(items => items.map(item => item.id === id ? { ...item, viewerReaction: nextReaction || null } : item));
-      if (nextReaction) setHeartBurst(value => value + 1);
-    }
-    try {
-      if (reaction) {
-        const result = await api.reactDiscoverStory(id, nextReaction || '');
-        setStories(items => items.map(item => item.id === id ? { ...item, viewerReaction: result.reaction } : item));
-        if (result.reaction && currentStory.current === id) setReactionToast(`Sent to ${discoverName(person).split(' ')[0]}`);
-      } else { await api.replyDiscoverStory(id, reply.trim()); if (currentStory.current === id) setReply(''); Alert.alert('Reply sent'); }
-    } catch (cause) {
-      if (reaction) { setStories(items => items.map(item => item.id === id ? { ...item, viewerReaction: previousReaction } : item)); if (currentStory.current === id) { setHeartBurst(0); setReactionToast(''); } }
-      Alert.alert('Could not send', cause instanceof Error ? cause.message : 'Please try again.');
-    } finally { sendLock.current = false; setSending(false); }
+  useEffect(() => {
+    if (active) onInteractionChange(reactionPanelOpen || Boolean(sharedWorld) || Boolean(notePost) || focused || sending || Boolean(panel));
+  }, [active, reactionPanelOpen, sharedWorld, notePost, focused, sending, panel, onInteractionChange]);
+  useEffect(() => {
+    if (active) closeRequest.current = () => { if (!actionBusy.current) { if (panel) setPanel(null); else onClose(); } };
+  }, [active, panel, onClose, closeRequest]);
+  const send = async () => {
+    if (!story || sendLock.current || !reply.trim()) return;
+    const id = story.id; sendLock.current = true; setSending(true);
+    try { await api.replyDiscoverStory(id, reply.trim()); if (currentStory.current === id) setReply(''); Alert.alert('Reply sent'); }
+    catch (cause) { Alert.alert('Could not send', cause instanceof Error ? cause.message : 'Please try again.'); }
+    finally { sendLock.current = false; setSending(false); }
   };
   const uri = resolveMediaUrl(story?.mediaUrl || story?.image || story?.thumbnailUrl || '');
-  return <Modal visible presentationStyle="fullScreen" statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={() => { if (!actionBusy.current) { if (panel) setPanel(null); else onClose(); } }}><View style={[s.safe, { paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]}><KeyboardAvoidingView style={s.flex} behavior="height">
+  return <View style={[s.safe, { paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]}><KeyboardAvoidingView style={s.flex} behavior="height">
     <View style={s.progressRow}>{stories.map((item, i) => <View key={item.id} style={s.track}><View style={[s.fill, { width: `${(i < index ? 1 : i === index ? progress : 0) * 100}%` }]} /></View>)}</View>
     <View style={s.header}><Pressable accessibilityLabel={`Open ${discoverName(person)}'s profile`} onPress={() => onProfile(person)} style={s.person}><Avatar size={32} user={{ ...person, avatar: person.avatar || person.creator?.avatar }} /><Text numberOfLines={1} style={s.name}>{discoverUsername(person) ? `@${discoverUsername(person)}` : discoverName(person)}<Text style={s.age}>{story?.createdAt ? ` · ${relativeTime(story.createdAt)}` : ''}</Text></Text></Pressable><Pressable accessibilityLabel={muted ? 'Unmute story' : 'Mute story'} hitSlop={8} onPress={() => setMuted(value => !value)}><Feather name={muted ? 'volume-x' : 'volume-2'} color={colors.text} size={16} /></Pressable><Pressable accessibilityLabel="Story options" hitSlop={8} disabled={!story || loading} onPress={() => { Keyboard.dismiss(); setPanel('menu'); }}><Feather name="more-horizontal" color={colors.text} size={20} /></Pressable><Pressable accessibilityLabel="Close stories" hitSlop={8} onPress={onClose}><Feather name="x" size={22} color={colors.text} /></Pressable></View>
 <View style={s.media} onLayout={event => setMediaSize(event.nativeEvent.layout)}><LinearGradient pointerEvents="none" colors={['rgba(0,0,0,.35)', 'transparent']} style={s.topShade} />
-      {loading ? <ActivityIndicator color={colors.blue} /> : error || mediaFailed ? <View style={s.notice}><Text style={s.caption}>{error || 'Could not load story media.'}</Text><Pressable onPress={() => setRetry(value => value + 1)}><Text style={s.link}>Try again</Text></Pressable><Pressable onPress={next}><Text style={s.link}>Next story</Text></Pressable></View> : uri ? story?.mediaType === 'video' ? <StoryVideo key={story.id} fit={story.editorMetadata?.mediaFraming ? 'contain' : 'cover'} framing={story.editorMetadata?.transform} width={mediaSize.width} height={mediaSize.height} uri={uri} paused={paused} muted={muted} onProgress={setProgress} onEnd={() => { if (!paused) next(); }} onError={() => setMediaFailed(true)} /> : <Image key={story?.id} source={{ uri }} onLoad={event => { const source = event.nativeEvent.source; if (source?.width && source?.height) setImageRatio(source.width / source.height); setMediaReady(true); }} onError={() => setMediaFailed(true)} resizeMode={sharedNoteId(story?.editorMetadata?.sharedCard) || ticketStoryRoute(story?.editorMetadata?.sharedCard) || growStoryRoute(story?.editorMetadata?.sharedCard) ? "contain" : "cover"} style={StyleSheet.absoluteFill} /> : <Text style={s.caption}>{story?.caption || 'No media available'}</Text>}
+      {loading ? <ActivityIndicator color={colors.blue} /> : error || mediaFailed ? <View style={s.notice}><Text style={s.caption}>{error || 'Could not load story media.'}</Text><Pressable onPress={() => setRetry(value => value + 1)}><Text style={s.link}>Try again</Text></Pressable><Pressable onPress={next}><Text style={s.link}>Next story</Text></Pressable></View> : uri ? story?.mediaType === 'video' ? <StoryVideo key={story.id} fit={story.editorMetadata?.mediaFraming ? 'contain' : 'cover'} framing={story.editorMetadata?.transform} width={mediaSize.width} height={mediaSize.height} uri={uri} paused={paused} muted={muted} onProgress={value => { if (active) setProgress(value); }} onEnd={() => { if (!paused) next(); }} onError={() => setMediaFailed(true)} /> : <Image key={story?.id} source={{ uri }} onLoad={event => { const source = event.nativeEvent.source; if (source?.width && source?.height) setImageRatio(source.width / source.height); setMediaReady(true); }} onError={() => setMediaFailed(true)} resizeMode={sharedNoteId(story?.editorMetadata?.sharedCard) || ticketStoryRoute(story?.editorMetadata?.sharedCard) || growStoryRoute(story?.editorMetadata?.sharedCard) ? "contain" : "cover"} style={StyleSheet.absoluteFill} /> : <Text style={s.caption}>{story?.caption || 'No media available'}</Text>}
       <LinearGradient pointerEvents="none" colors={['transparent', 'rgba(0,0,0,.55)']} style={s.bottomShade} />{!loading && !error && !mediaFailed ? <View style={s.tapZones} pointerEvents="box-none"><Pressable accessibilityLabel="Previous story" style={s.previousZone} onPressIn={() => { longPress.current = false; setHeld(true); }} onLongPress={() => { longPress.current = true; }} onPressOut={() => setHeld(false)} onPress={() => { if (!longPress.current) previous(); }} /><Pressable accessibilityLabel="Next story" style={s.nextZone} onPressIn={() => { longPress.current = false; setHeld(true); }} onLongPress={() => { longPress.current = true; }} onPressOut={() => setHeld(false)} onPress={() => { if (!longPress.current) next(); }} /></View> : null}
       {!loading && !error && story?.editorMetadata?.sharedCard?.kind === 'world' ? <Pressable accessibilityRole="button" accessibilityLabel="Open shared World" onPress={() => { const match = /^\/world\/([^/?#]+)$/.exec(story.editorMetadata?.sharedCard?.destinationRoute || ''); if (match) setSharedWorld(decodeURIComponent(match[1])); }} style={{ position: 'absolute', left: 24, right: 24, bottom: 160, padding: 14, borderRadius: 20, backgroundColor: '#111923' }}><Text style={{ color: colors.blue, fontWeight: '700', textAlign: 'center' }}>Open World</Text></Pressable> : null}
       {!loading && !error && story?.editorMetadata?.sharedCard?.kind === 'dream' ? <Pressable accessibilityLabel="Open shared Dream" onPress={() => { const card = story.editorMetadata!.sharedCard!; const match = /^\/profile\/([^?]+)/.exec(card.destinationRoute || ''); if (match) { onClose(); onProfile({ username: decodeURIComponent(match[1]), name: card.authorName, avatar: card.authorAvatar } as DiscoverPerson); } }} style={{ position: 'absolute', left: 24, right: 24, bottom: 160, padding: 14, borderRadius: 20, backgroundColor: '#111923' }}><Text style={{ color: colors.blue, fontWeight: '700', textAlign: 'center' }}>Open Dream</Text></Pressable> : null}
@@ -133,11 +148,17 @@ export function DiscoverStories({ people, initialPersonIndex, session, onClose, 
     <View pointerEvents="none" style={s.spacer} />
     {story?.caption && uri && !story.editorMetadata?.flattened && !story.editorMetadata?.textOverlays?.length ? <Text numberOfLines={4} style={s.captionSticker}>{story.caption}</Text> : null}
     {story?.allowSharing && story.audience === 'everyone' && !story.editorMetadata?.sourceStoryId && story.editorMetadata?.mentions?.some(item => item.userId === String(session.user.id || session.user._id)) ? <Pressable style={s.reshare} onPress={() => { setHeld(true); void Linking.openURL(`${WEB_BASE_URL}/stories/${encodeURIComponent(story.id)}?reshare=1`).catch(() => Alert.alert('Could not open story composer')).finally(() => setHeld(false)); }}><Feather name="plus-circle" size={14} color="#fff" /><Text style={s.reshareLabel}>Add to your story</Text></Pressable> : null}
-    {story ? <View style={s.replyRow}>{story.allowReplies !== false ? <TextInput ref={replyInput} accessibilityLabel="Reply to story" placeholder={`Reply to ${discoverName(person).split(' ')[0]}…`} placeholderTextColor={colors.muted} style={s.reply} value={reply} maxLength={1000} onChangeText={setReply} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} /> : <View style={s.spacer} />}{story.allowReactions !== false ? <StoryHeart key={story.id} reaction={story.viewerReaction} burst={heartBurst} disabled={sending} onPress={() => void send('\u2764\uFE0F')} /> : null}<Pressable accessibilityLabel={reply.trim() ? 'Send reply' : 'Send story to someone'} disabled={sending || (!reply.trim() && story.allowSharing === false)} onPress={() => { if (reply.trim()) void send(); else { Keyboard.dismiss(); setPanel('share'); } }}><Feather name="send" color={colors.text} size={23} /></Pressable></View> : null}
+    {story ? <View style={s.replyRow}>{story.allowReplies !== false ? <TextInput ref={replyInput} accessibilityLabel="Reply to story" placeholder={`Reply to ${discoverName(person).split(' ')[0]}…`} placeholderTextColor={colors.muted} style={s.reply} value={reply} maxLength={1000} onChangeText={setReply} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} /> : <View style={s.spacer} />}{story.allowReactions !== false ? <StoryReactionButton key={story.id} id={story.id} reaction={story.viewerReaction} disabled={sending} onOpenChange={setReactionPanelOpen} choose={async emoji => {
+      const id = story.id;
+      const result = await api.reactDiscoverStory(id, emoji || '');
+      setStories(items => items.map(item => item.id === id ? { ...item, viewerReaction: result.reaction } : item));
+      if (result.reaction && currentStory.current === id) setReactionToast(`Sent to ${discoverName(person).split(' ')[0]}`);
+      return { viewerReaction: result.reaction };
+    }} /> : null}<Pressable accessibilityLabel={reply.trim() ? 'Send reply' : 'Send story to someone'} disabled={sending || (!reply.trim() && story.allowSharing === false)} onPress={() => { if (reply.trim()) void send(); else { Keyboard.dismiss(); setPanel('share'); } }}><Feather name="send" color={colors.text} size={23} /></Pressable></View> : null}
     {reactionToast ? <View pointerEvents="none" style={{ position: 'absolute', top: 12, alignSelf: 'center', zIndex: 5, borderRadius: 24, backgroundColor: '#1C232D', paddingHorizontal: 18, paddingVertical: 11 }}><Text accessibilityLiveRegion="polite" style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>{reactionToast}</Text></View> : null}
     {panel && story ? <StoryActions onBusyChange={value => { actionBusy.current = value; }} key={story.id} person={person} story={story} initialMode={panel} bottomInset={insets.bottom} onClose={() => setPanel(null)} onAbout={() => { setPanel(null); onClose(); onProfile(person); }} onMuted={() => { setPanel(null); onMuted?.(discoverId(person)); onClose(); }} /> : null}
   {sharedWorld ? <SharedWorldDestination id={sharedWorld} session={session} onClose={() => setSharedWorld(null)} /> : null}
-  <WallNoteScreen post={notePost} session={session} onClose={() => setNotePost(null)} updatePost={post => { setNotePost(post); onPostUpdate?.(post); }} onRemove={() => setNotePost(null)} /></KeyboardAvoidingView></View></Modal>;
+  <WallNoteScreen post={notePost} session={session} onClose={() => setNotePost(null)} updatePost={post => { setNotePost(post); onPostUpdate?.(post); }} onRemove={() => setNotePost(null)} /></KeyboardAvoidingView></View>;
 }
 const s = StyleSheet.create({
   spacer: { flex: 1 }, age: { color: 'rgba(255,255,255,.65)', fontWeight: '400' }, topShade: { position: 'absolute', top: 0, left: 0, right: 0, height: 120, zIndex: 1 }, bottomShade: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 220 }, captionSticker: { zIndex: 2, alignSelf: 'center', maxWidth: '85%', color: '#0A0C0F', fontWeight: '700', fontSize: 14, lineHeight: 20, backgroundColor: 'rgba(255,255,255,.94)', borderRadius: 10, paddingVertical: 9, paddingHorizontal: 14, textAlign: 'center', marginBottom: 120, overflow: 'hidden' }, reshare: { zIndex: 2, alignSelf: 'center', flexDirection: 'row', gap: 8, alignItems: 'center', paddingHorizontal: 16, paddingVertical: 11, borderRadius: 24, borderWidth: 1, borderColor: 'rgba(255,255,255,.2)', backgroundColor: 'rgba(10,12,15,.75)', marginBottom: 8 }, reshareLabel: { color: '#fff', fontSize: 12, fontWeight: '700' },
