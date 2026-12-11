@@ -10,7 +10,8 @@ import { normalizeSeenReaction, quickSeenReactions, seenReactionCount, seenReact
 import type { Engagement } from '../types';
 
 type Anchor = { x: number; y: number; width: number; height: number };
-type Props = { visible: boolean; initialMode?: 'quick' | 'full'; anchor?: Anchor; id: string; accessToken: string; engagement: Engagement; onUpdate: (next: Engagement) => void; onClose: () => void };
+export type ReactionTransport = { load: () => Promise<Engagement>; choose: (key: string, remove: boolean) => Promise<Engagement> };
+type Props = { transport?: ReactionTransport; visible: boolean; initialMode?: 'quick' | 'full'; anchor?: Anchor; id: string; accessToken: string; engagement: Engagement; onUpdate: (next: Engagement) => void; onClose: () => void };
 
 function ReactionIcon({ reaction, size }: { reaction: typeof seenReactions[number]; size: number }) {
   // A vector eye remains crisp on platforms where the prototype's eye glyph is missing.
@@ -18,7 +19,7 @@ function ReactionIcon({ reaction, size }: { reaction: typeof seenReactions[numbe
   return <Text accessible={false} style={{ fontSize: size, lineHeight: size + 8, textAlign: 'center' }}>{reaction.icon}</Text>;
 }
 
-export function SeenReactionPicker({ visible, initialMode = 'full', anchor, id, accessToken, engagement, onUpdate, onClose }: Props) {
+export function SeenReactionPicker({ visible, initialMode = 'full', anchor, id, accessToken, engagement, onUpdate, onClose, transport }: Props) {
   const [mode, setMode] = useState(initialMode), [error, setError] = useState(''), [pending, setPending] = useState('');
   const [current, setCurrent] = useState(engagement);
   const busy = useRef(false), version = useRef(0);
@@ -30,7 +31,7 @@ export function SeenReactionPicker({ visible, initialMode = 'full', anchor, id, 
     if (!visible) return;
     setMode(initialMode); setError('');
     let alive = true; const revision = version.current;
-    api.getSeenEngagement(id, accessToken).then((result) => { if (alive && version.current === revision) { setCurrent(result.engagement); onUpdate(result.engagement); } }).catch(() => {});
+    (transport ? transport.load() : api.getSeenEngagement(id, accessToken).then(result => result.engagement)).then((next) => { if (alive && version.current === revision) { setCurrent(next); onUpdate(next); } }).catch(() => {});
     return () => { alive = false; };
   }, [visible, id, accessToken, initialMode]);
   useEffect(() => {
@@ -42,7 +43,7 @@ export function SeenReactionPicker({ visible, initialMode = 'full', anchor, id, 
     if (busy.current) return;
     busy.current = true; version.current++; setPending(key); setError('');
     try {
-      const result = normalizeSeenReaction(current.viewerReaction) === key ? await api.removeSeenReaction(id, accessToken) : await api.reactToSeen(id, key, accessToken);
+      const remove = normalizeSeenReaction(current.viewerReaction) === key; const result = transport ? { engagement: await transport.choose(key, remove) } : remove ? await api.removeSeenReaction(id, accessToken) : await api.reactToSeen(id, key, accessToken);
       setCurrent(result.engagement); onUpdate(result.engagement); onClose();
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save reaction. Please try again.'); }
     finally { busy.current = false; setPending(''); }
@@ -72,7 +73,7 @@ export function SeenReactionPicker({ visible, initialMode = 'full', anchor, id, 
   </Modal>;
 }
 
-export function SeenReactionButton({ id, accessToken, engagement, onUpdate, disabled = false }: { id: string; accessToken: string; engagement: Engagement; onUpdate: (next: Engagement) => void; disabled?: boolean }) {
+export function SeenReactionButton({ id, accessToken, engagement, onUpdate, disabled = false, transport, subject = 'Seen' }: { transport?: ReactionTransport; subject?: string; id: string; accessToken: string; engagement: Engagement; onUpdate: (next: Engagement) => void; disabled?: boolean }) {
   const anchor = useRef<ComponentRef<typeof View>>(null);
   const [position, setPosition] = useState<Anchor>(), [open, setOpen] = useState(false);
   const held = useRef(false);
@@ -80,8 +81,8 @@ export function SeenReactionButton({ id, accessToken, engagement, onUpdate, disa
   const selected = normalizeSeenReaction(engagement.viewerReaction);
   const keys = [...new Set((engagement.topReactions?.length ? engagement.topReactions : ['LIKE', 'LOVE']).map(normalizeSeenReaction))].slice(0, 2);
   return <View ref={anchor} collapsable={false}>
-    <Pressable accessibilityRole="button" accessibilityLabel={`Change Seen reaction, ${compact(engagement.reactionCount)} reactions`} accessibilityState={{ selected: Boolean(selected), disabled }} disabled={disabled} delayLongPress={420} onPressIn={() => { held.current = false; }} onLongPress={() => { held.current = true; show(); }} onPress={() => { if (!held.current) show(); }} style={[s.pill, selected && s.pillSelected]}><Text style={s.pillEmoji}>{keys.map((key) => seenReactions.find((entry) => entry.key === key)?.icon || '').join(' ')}</Text><Text style={[s.pillCount, selected && s.selectedCount]}>{compact(engagement.reactionCount)}</Text></Pressable>
-    <SeenReactionPicker id={id} accessToken={accessToken} engagement={engagement} onUpdate={onUpdate} visible={open} initialMode="quick" anchor={position} onClose={() => setOpen(false)} />
+    <Pressable accessibilityRole="button" accessibilityLabel={`Change ${subject} reaction, ${compact(engagement.reactionCount)} reactions`} accessibilityState={{ selected: Boolean(selected), disabled }} disabled={disabled} delayLongPress={420} onPressIn={() => { held.current = false; }} onLongPress={() => { held.current = true; show(); }} onPress={() => { if (!held.current) show(); }} style={[s.pill, selected && s.pillSelected]}><Text style={s.pillEmoji}>{keys.map((key) => seenReactions.find((entry) => entry.key === key)?.icon || '').join(' ')}</Text><Text style={[s.pillCount, selected && s.selectedCount]}>{compact(engagement.reactionCount)}</Text></Pressable>
+    <SeenReactionPicker transport={transport} id={id} accessToken={accessToken} engagement={engagement} onUpdate={onUpdate} visible={open} initialMode="quick" anchor={position} onClose={() => setOpen(false)} />
   </View>;
 }
 const s = StyleSheet.create({
