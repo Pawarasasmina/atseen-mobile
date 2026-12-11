@@ -83,7 +83,7 @@ export function SeenReactionButton({ id, accessToken, engagement, onUpdate, disa
   const keys = [...new Set((engagement.topReactions?.length ? engagement.topReactions : ['LIKE', 'LOVE']).map(normalizeSeenReaction))].slice(0, 2);
   return <View ref={anchor} collapsable={false}>
     <Pressable accessibilityRole="button" accessibilityLabel={`Change ${subject} reaction, ${showCount ? `${compact(engagement.reactionCount)} reactions` : ''}`} accessibilityState={{ selected: Boolean(selected), disabled }} disabled={disabled} delayLongPress={420} onPressIn={() => { held.current = false; }} onLongPress={() => { held.current = true; show(); }} onPress={() => { if (!held.current) show(); }} style={[s.pill, selected && s.pillSelected]}><Text style={s.pillEmoji}>{keys.map((key) => seenReactions.find((entry) => entry.key === key)?.icon || '').join(' ')}</Text>{showCount ? <Text style={[s.pillCount, selected && s.selectedCount]}>{compact(engagement.reactionCount)}</Text> : null}</Pressable>
-    <SeenReactionPicker transport={transport} id={id} accessToken={accessToken} engagement={engagement} onUpdate={onUpdate} visible={open} initialMode="quick" anchor={position} onClose={() => { setOpen(false); onOpenChange?.(false); }} />
+    {open ? <SeenReactionPicker transport={transport} id={id} accessToken={accessToken} engagement={engagement} onUpdate={onUpdate} visible={open} initialMode="quick" anchor={position} onClose={() => { setOpen(false); onOpenChange?.(false); }} /> : null}
   </View>;
 }
 const s = StyleSheet.create({
