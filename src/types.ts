@@ -264,7 +264,7 @@ export type DirectAccessWindow = {
 
 export type ProfilePhoto = { editorMetadata?: import('./utils/storyEditor').StoryEditorData; id?: string; mediaUrl?: string; url?: string; thumbnailUrl?: string; mediaType?: string; type?: string; duration?: number; caption?: string; createdAt?: string | null };
 export type PhotoReactions = { reactionCount: number; reactionBreakdown: Record<string, number>; viewerReaction: string | null; reactionPreview: (User & { emoji?: string })[]; reactors?: (User & { emoji?: string })[] };
-export type ProfileGift = { id: string; name?: string; imageUrl?: string; stars?: number; source?: string; visibility?: string; fresh?: boolean; hiddenFromProfile?: boolean; featuredOnProfile?: boolean; thankedAt?: string | null; createdAt?: string; sender?: User };
+export type ProfileGift = Partial<Pick<ChatGift, 'idleMotion' | 'motionDelay' | 'showShine' | 'showHalo' | 'celebrationTier' | 'objectEffect' | 'animationConfigured' | 'displayScale' | 'imagePositionX' | 'imagePositionY'>> & { id: string; name?: string; imageUrl?: string; stars?: number; source?: string; visibility?: string; fresh?: boolean; hiddenFromProfile?: boolean; featuredOnProfile?: boolean; thankedAt?: string | null; createdAt?: string; sender?: User };
 export type ProfileSeries = { id: string; name: string; coverMedia?: SeenMedia; seenCount?: number; previewSeens?: Seen[]; isPinned?: boolean };
 export type PageInfo = { page: number; limit: number; total: number; pages?: number; hasMore?: boolean };
 export type UnifiedProfile = {
