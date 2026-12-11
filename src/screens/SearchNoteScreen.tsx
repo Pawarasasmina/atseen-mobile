@@ -17,6 +17,7 @@ export function SearchNoteScreen({ hit, session, onClose }: { hit: SearchHit; se
   const insets = useSafeAreaInsets();
   const [post, setPost] = useState<WallPost | null>(null), [comments, setComments] = useState<{ id: string; text: string; author?: User }[]>([]), [error, setError] = useState(''), [retry, setRetry] = useState(0), [commentOpen, setCommentOpen] = useState(false);
   const [retryable, setRetryable] = useState(true);
+  const shareId = new URLSearchParams(hit.route?.split('?')[1] || '').get('shareId') || undefined;
   const legacy = hit.route?.startsWith('/wall/notes/');
   useEffect(() => { const listener = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true; }); return () => listener.remove(); }, [onClose]);
   useEffect(() => {
@@ -24,10 +25,10 @@ export function SearchNoteScreen({ hit, session, onClose }: { hit: SearchHit; se
     void (async () => { try {
       const result = legacy ? await api.getLegacyNote(hit.id) : await api.getFeedPost(hit.id);
       if (cancelled) return; setPost(result.post);
-      if (legacy) { const replies = await api.getLegacyNoteComments(hit.id); if (!cancelled) setComments(replies.comments || []); }
+      if (legacy) { const replies = await api.getLegacyNoteComments(hit.id, shareId); if (!cancelled) setComments(replies.comments || []); }
     } catch (cause) { if (!cancelled) { const failure = noteAvailability(cause); setError(failure.message); setRetryable(failure.retryable); } } })();
     return () => { cancelled = true; };
-  }, [hit.id, legacy, retry]);
+  }, [hit.id, legacy, retry, shareId]);
   return <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top, paddingBottom: insets.bottom }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', padding: 16, gap: 16 }}><Pressable accessibilityLabel="Back to search" hitSlop={12} onPress={onClose}><Feather name="chevron-left" size={26} color={colors.text} /></Pressable><Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>Note</Text></View>
     <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>

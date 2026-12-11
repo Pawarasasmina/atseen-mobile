@@ -1,3 +1,4 @@
+import { useNativeNavigation } from '../NativeNavigation';
 import { useEffect, useState, type ComponentProps } from 'react';
 import { AppState, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
@@ -34,7 +35,8 @@ function Tool({ icon, title, detail, status, positive, onPress, disabled }: { ic
   </Pressable>;
 }
 
-export function MonetizationPanel({ data, busy, run, onSaved, openWeb, onChange, onAccountType, onDirectAccess, onDream, onVerification, onWorld, onBankSetup }: Props) {
+export function MonetizationPanel({ data, busy, run, onSaved, openWeb: _openWeb, onChange, onAccountType, onDirectAccess, onDream, onVerification, onWorld, onBankSetup }: Props) {
+  const { openAppLink: openWeb, nativeDestination } = useNativeNavigation();
   const wallet = useSettingsResource(api.getPayoutWallet);
   useEffect(() => { const sub = AppState.addEventListener('change', state => { if (state === 'active') void wallet.reload(); }); return () => sub.remove(); }, [wallet.reload]);
   const [sheet, setSheet] = useState<Sheet>(null);
@@ -122,7 +124,7 @@ export function MonetizationPanel({ data, busy, run, onSaved, openWeb, onChange,
       </>}
     </SettingsBottomSheet> : null}
     {sheet === 'gifts' ? <GiftSettingsSheet onClose={close} onSaved={() => onSaved()} /> : null}
-  </>;
+  {nativeDestination}</>;
 }
 
 const s = StyleSheet.create({

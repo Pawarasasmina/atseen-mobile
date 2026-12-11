@@ -1,3 +1,4 @@
+import { SeenEye } from '../SeenEye';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Image, Modal, Platform, Pressable, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -41,7 +42,7 @@ export function ArchiveScreen({ onClose, onSaved }: { onClose: () => void; onSav
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body} refreshControl={<RefreshControl refreshing={resource.loading && Boolean(resource.data)} onRefresh={() => { if (!locked.current) void resource.reload(); }} tintColor="#9CCBFF" />}>
       <Text style={s.lead}>What you took off your profile lives here — nothing is deleted.</Text>
       <SettingsFeedback loading={resource.loading && !resource.data} error={resource.error || error} retry={() => { if (!locked.current) { setError(''); void resource.reload(); } }} />
-      {!resource.loading && !resource.error && !publications.length && !posts.length ? <View style={s.empty}><Feather name="eye" size={34} color="rgba(255,255,255,.15)" /><Text style={s.emptyText}>Empty — archive a Seen or a note from its ⋯ menu.</Text></View> : null}
+      {!resource.loading && !resource.error && !publications.length && !posts.length ? <View style={s.empty}><SeenEye size={34} color="rgba(255,255,255,.15)" /><Text style={s.emptyText}>Empty — archive a Seen or a note from its ⋯ menu.</Text></View> : null}
       {!resource.error ? <>{publications.map(item => <View style={s.row} key={item.id}><View style={s.thumb}>{item.coverMedia?.secureUrl ? <Image source={{ uri: resolveMediaUrl(item.coverMedia.secureUrl) }} style={StyleSheet.absoluteFill} /> : <Feather name="book-open" size={20} color="#9AA2AF" />}</View><View style={s.copy}><Text numberOfLines={1} style={s.itemTitle}>{item.title || 'Untitled'}</Text><Text style={s.meta}>{item.kind === 'EXPERIENCE' ? 'Experience' : item.kind === 'WORLD' || item.kind === 'PREMIUM_WORLD' ? 'World' : 'Seen'} · {item.chapterCount || 0} chapters{item.createdAt ? ` · ${relativeTime(item.createdAt)}` : ''}</Text></View>{button(item, 'publications')}</View>)}
       {posts.map(item => <View style={[s.row, { paddingVertical: 12 }]} key={item.id}><View style={s.copy}><Text numberOfLines={2} style={s.note}>{item.text || 'Wall note'}</Text><Text style={s.meta}>Wall note{item.createdAt ? ` · ${relativeTime(item.createdAt)}` : ''}</Text></View>{button(item, 'posts')}</View>)}</> : null}
     </ScrollView>

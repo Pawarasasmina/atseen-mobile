@@ -1,3 +1,4 @@
+import { useNativeNavigation } from '../components/NativeNavigation';
 import { professionalAccount } from '../utils/professionalAccount';
 import { WalletScreen } from '../components/settings/WalletScreen';
 import { CoinAmount } from '../components/CoinAmount';
@@ -41,8 +42,9 @@ const titles: Record<Exclude<Panel, null>, string> = { account: 'Account type', 
 const getBlocked = () => api.getSettingsAccounts('blocked');
 const getMuted = () => api.getSettingsAccounts('muted');
 
-export function SettingsScreen({ creatorPreview, onCreatorPreviewChange, profile, onClose, onSaved, onLogout, openWeb }: { creatorPreview: boolean; onCreatorPreviewChange: (enabled: boolean) => void; profile: UnifiedProfile['profile']; onClose: () => void; onSaved: () => void; onLogout: () => Promise<void>; openWeb: (path: string) => void }) {
-  const [panel, setPanel] = useState<Panel>(null);
+export function SettingsScreen({ creatorPreview, onCreatorPreviewChange, profile, onClose, onSaved, onLogout, openWeb: _openWeb, initialPanel = null }: { initialPanel?: Panel; creatorPreview: boolean; onCreatorPreviewChange: (enabled: boolean) => void; profile: UnifiedProfile['profile']; onClose: () => void; onSaved: () => void; onLogout: () => Promise<void>; openWeb: (path: string) => void }) {
+  const { openAppLink: openWeb, nativeDestination } = useNativeNavigation();
+  const [panel, setPanel] = useState<Panel>(initialPanel);
   const [walletOpen, setWalletOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [subscriptionsOpen, setSubscriptionsOpen] = useState(false);
@@ -215,5 +217,5 @@ export function SettingsScreen({ creatorPreview, onCreatorPreviewChange, profile
     {dreamEditor ? <DreamEditor dream={dreamEditor.dream} username={profile.username || ''} onClose={() => setDreamEditor(null)} onSaved={() => { setDreamEditor(null); changed(); }} /> : null}
     {dashboardOpen ? <CreatorDashboardScreen profile={profile} business={accountType === 'business'} canGrow={accountType === 'creator' || accountType === 'business' || (!accountType && profile.creatorApprovalStatus === 'approved')} onClose={() => setDashboardOpen(false)} openWeb={openSettingsLink} onEditProfile={() => { setDashboardOpen(false); setPanel('edit'); }} /> : null}
     {growOpen ? <GrowScreen profile={profile} onClose={() => setGrowOpen(false)} openWeb={openWeb} /> : null}
-  </SafeAreaView></Modal>;
+  </SafeAreaView>{nativeDestination}</Modal>;
 }

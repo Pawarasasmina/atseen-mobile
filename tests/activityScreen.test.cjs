@@ -25,6 +25,7 @@ test('activity tabs, filters, cumulative pages, native destinations and stale re
   const module = { exports: {} };
   const requireMock = id => {
     if (id === 'react' || id === 'react/jsx-runtime') return require(id);
+    if (id.endsWith('/NativeNavigation')) return require('./helpers/nativeNavigation.cjs').nativeNavigationStub;
     if (id === 'react-native') return native;
     if (id === 'react-native-safe-area-context') return { SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ top: 44, bottom: 20 }) };
     if (id === '@expo/vector-icons') return { Feather: 'Icon' };

@@ -1,30 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, AppState, Image, Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import { VideoView, useVideoPlayer } from 'expo-video';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Image, Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { api, resolveMediaUrl } from '../../services/api';
 import type { SeenMedia } from '../../types';
 import { colors } from '../../theme';
 import { isProfileVideo, profileCoverMedia, profileCoverSources } from '../../utils/profileCover';
 
-function VideoCover({ uri, play, onError }: { uri: string; play: boolean; onError: () => void }) {
-  const [loading, setLoading] = useState(true);
-  const playback = useRef(play); playback.current = play;
-  const fail = useRef(onError); fail.current = onError;
-  const player = useVideoPlayer(resolveMediaUrl(uri), video => { video.muted = true; video.loop = true; video.timeUpdateEventInterval = .25; });
-  useEffect(() => {
-    const status = player.addListener('statusChange', ({ status }) => {
-      setLoading(status === 'loading');
-      if (status === 'error') fail.current();
-      if (status === 'readyToPlay') { if (playback.current) player.play(); else { player.currentTime = Math.min(1, player.duration || 1); player.pause(); } }
-    });
-    const time = player.addListener('timeUpdate', ({ currentTime }) => { if (playback.current && currentTime >= 6) player.currentTime = 0; });
-    return () => { status.remove(); time.remove(); };
-  }, [player]);
-  useEffect(() => { if (play) player.play(); else player.pause(); }, [play, player]);
-  return <><View pointerEvents="none" style={StyleSheet.absoluteFill}><VideoView player={player} contentFit="cover" nativeControls={false} surfaceType="textureView" allowsVideoFrameAnalysis={false} style={StyleSheet.absoluteFill} /></View>{loading ? <ActivityIndicator size="small" color={colors.blue} /> : null}</>;
-}
-
+// Grid thumbnails never own native video players. Use signed backend posters,
+// or a static video marker; playback belongs to the opened reader/viewer.
 export function ProfilePublicationCover({ media, style, ownerPublicationId }: { media?: SeenMedia; style?: StyleProp<ViewStyle>; ownerPublicationId?: string }) {
   const [ownerCover, setOwnerCover] = useState<{ id: string; media?: SeenMedia } | null>(null);
   const [ownerFailed, setOwnerFailed] = useState('');
@@ -39,18 +22,14 @@ export function ProfilePublicationCover({ media, style, ownerPublicationId }: { 
   const resolving = Boolean(ownerPublicationId && ownerCover?.id !== ownerPublicationId && ownerFailed !== ownerPublicationId);
   const resolvedMedia = ownerPublicationId && ownerCover?.id === ownerPublicationId ? ownerCover.media : media;
   const sources = profileCoverSources(resolvedMedia, Platform.OS), sourceKey = sources.join('\n');
-  const [attempt, setAttempt] = useState(0), [foreground, setForeground] = useState(AppState.currentState === 'active'), [reduced, setReduced] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+  const [failedPoster, setFailedPoster] = useState('');
   useEffect(() => setAttempt(0), [sourceKey]);
-  useEffect(() => {
-    let alive = true;
-    AccessibilityInfo.isReduceMotionEnabled().then(value => { if (alive) setReduced(value); }).catch(() => {});
-    const motion = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduced), app = AppState.addEventListener('change', state => setForeground(state === 'active'));
-    return () => { alive = false; motion.remove(); app.remove(); };
-  }, []);
   const uri = sources[attempt], video = isProfileVideo(resolvedMedia);
   // Use backend-supplied poster URLs only: authenticated video URLs cannot be
   // converted into signed image URLs by changing their extension on the client.
   const poster = resolvedMedia?.thumbnailUrl || resolvedMedia?.posterUrl;
-  return <View style={[s.cover, style]}>{resolving ? <ActivityIndicator size="small" color={colors.blue} /> : uri ? video ? <VideoCover key={uri} uri={uri} play={foreground && !reduced} onError={() => setAttempt(value => value + 1)} /> : <Image key={uri} source={{ uri: resolveMediaUrl(uri) }} resizeMode="cover" onError={() => setAttempt(value => value + 1)} style={StyleSheet.absoluteFill} /> : poster && video ? <Image source={{ uri: resolveMediaUrl(poster) }} resizeMode="cover" style={StyleSheet.absoluteFill} /> : <Feather name={video ? 'video' : 'image'} size={20} color={colors.faint} />}</View>;
+  const posterUri = video && poster && failedPoster !== resolveMediaUrl(poster) ? resolveMediaUrl(poster) : '';
+  return <View style={[s.cover, style]}>{resolving ? <ActivityIndicator size="small" color={colors.blue} /> : posterUri ? <Image source={{ uri: posterUri }} resizeMode="cover" onError={() => setFailedPoster(posterUri)} style={StyleSheet.absoluteFill} /> : video ? <Feather name="video" size={20} color={colors.faint} /> : uri ? <Image key={uri} source={{ uri: resolveMediaUrl(uri) }} resizeMode="cover" onError={() => setAttempt(value => value + 1)} style={StyleSheet.absoluteFill} /> : <Feather name={video ? 'video' : 'image'} size={20} color={colors.faint} />}</View>;
 }
 const s = StyleSheet.create({ cover: { overflow: 'hidden', backgroundColor: colors.surface2, alignItems: 'center', justifyContent: 'center' } });

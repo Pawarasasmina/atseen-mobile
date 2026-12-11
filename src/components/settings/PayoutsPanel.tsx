@@ -1,3 +1,4 @@
+import { useNativeNavigation } from '../NativeNavigation';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
@@ -10,7 +11,8 @@ import { OwnershipButton as Button, OwnershipLink as Link, o } from './Ownership
 
 type Step = 'overview' | 'confirm' | 'done' | 'holds';
 type Selection = { stars: number; usd: number; fee: number; bankLast4: string; key: string };
-export function PayoutsPanel({ onBack, onClose, onSaved, openWeb, onPageChange, onBusyChange, onBankSetup, initialStep = 'overview' }: { onBack: () => void; onClose: () => void; onSaved: () => void; openWeb: (path: string) => void; onPageChange: (value: string) => void; onBusyChange: (value: boolean) => void; onBankSetup?: () => void; initialStep?: 'overview' | 'holds' }) {
+export function PayoutsPanel({ onBack, onClose, onSaved, openWeb: _openWeb, onPageChange, onBusyChange, onBankSetup, initialStep = 'overview' }: { onBack: () => void; onClose: () => void; onSaved: () => void; openWeb: (path: string) => void; onPageChange: (value: string) => void; onBusyChange: (value: boolean) => void; onBankSetup?: () => void; initialStep?: 'overview' | 'holds' }) {
+  const { openAppLink: openWeb, nativeDestination } = useNativeNavigation();
   const resource = useSettingsResource(api.getPayoutWallet);
   const [step, setStep] = useState<Step>(initialStep);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -69,7 +71,7 @@ export function PayoutsPanel({ onBack, onClose, onSaved, openWeb, onPageChange, 
     </> : null}
     {error ? <Text accessibilityRole="alert" style={o.error}>{error}</Text> : null}
     {step === 'overview' ? <Link title="Back" disabled={busy} onPress={onBack} /> : null}
-  </>;
+  {nativeDestination}</>;
 }
 const s = StyleSheet.create({
   available: { marginTop: 10, padding: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,.08)', borderRadius: 20, backgroundColor: '#11141A', alignItems: 'center' },

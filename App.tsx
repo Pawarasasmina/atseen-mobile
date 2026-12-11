@@ -1,3 +1,4 @@
+import { NativeNavigationSession, NativeNavigationLogout } from './src/components/NativeNavigation';
 import { FirstTimeHintsProvider } from './src/components/FirstTimeHints';
 import { hasFinishedOnboarding } from './src/utils/onboardingRoute';
 import { offerSavedLogin } from './src/services/savedLogin';
@@ -6,9 +7,11 @@ import { memberTicketData } from './src/utils/memberTicket';
 import type { OnboardingState } from './src/services/onboardingTypes';
 import { StoryComposer } from './src/components/StoryComposer';
 import { RetainedTabs } from './src/components/RetainedTabs';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { isRunningInExpoGo } from 'expo';
+import { AppLaunchScreen } from './src/components/AppLaunchScreen';
 import { monitorScreen } from './src/services/monitoring';
-import { ActivityIndicator, Alert, BackHandler, DeviceEventEmitter, Linking, StyleSheet, View } from 'react-native';
+import { Alert, BackHandler, DeviceEventEmitter, Linking } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationBar } from 'expo-navigation-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -41,6 +44,8 @@ const createRoutes: Record<Exclude<CreateTarget, 'note'>, string> = {
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [restoring, setRestoring] = useState(true);
+  const [previewingLaunch, setPreviewingLaunch] = useState(isRunningInExpoGo);
+  const finishLaunchPreview = useCallback(() => setPreviewingLaunch(false), []);
   const [authScreen, setAuthScreen] = useState<'welcome' | 'interests' | 'login' | 'register'>('welcome');
   const [draftInterests, setDraftInterests] = useState<string[]>([]);
   const [welcomeTicket, setWelcomeTicket] = useState<OnboardingState | null>(null);
@@ -157,12 +162,12 @@ export default function App() {
     }
   };
 
-  if (restoring) {
-    return <View style={styles.loading}><ActivityIndicator color="#9CCBFF" /></View>;
+  if (restoring || previewingLaunch) {
+    return <AppLaunchScreen onPreviewFinished={previewingLaunch ? finishLaunchPreview : undefined} />;
   }
 
   return (
-    <SafeAreaProvider>
+    <SafeAreaProvider><NativeNavigationSession.Provider value={session}><NativeNavigationLogout.Provider value={logout}>
       <StatusBar style="light" />
       <NavigationBar style="dark" />
       {session?.accessToken && !hasFinishedOnboarding(session.user) && sessionId !== onboardedUserId ? <OnboardingScreen key={sessionId} session={session} onLogout={logout} onComplete={async (user, ticket) => { if (ticket) { setWelcomeTicket(ticket); setActiveTab('seen'); } const next = { ...session, user }; await authStorage.write(next); setSession(next); setOnboardedUserId(sessionId); }} /> : session?.accessToken ? <FirstTimeHintsProvider key={sessionId} userId={String(session.user.id || session.user._id || session.user.username || 'session')} route={activeTab + ':' + (createIntent || '')} enabled={!createIntent && !ticketVisible}><CallLifecycle session={session}><>
@@ -179,10 +184,6 @@ export default function App() {
         {createIntent === 'experience' ? <CreateExperienceScreen session={session} onClose={() => setCreateIntent(null)} onPublished={() => { setActiveTab('profile'); DeviceEventEmitter.emit('profile:refresh'); }} /> : null}
         {createIntent === 'seen' ? <SeenCreateFlow accessToken={session.accessToken} initialMode={paidSeenFromWorld ? 'ONE_TIME' : null} onClose={() => { setPaidSeenFromWorld(false); setCreateIntent(paidSeenFromWorld ? 'world' : null); }} onPublished={() => { const returnToWorld = paidSeenFromWorld; setPaidSeenFromWorld(false); setCreateIntent(returnToWorld ? 'world' : null); setActiveTab('profile'); }} /> : null}
       </></CallLifecycle></FirstTimeHintsProvider> : authScreen === 'interests' ? <InterestStoryPicker selected={draftInterests} onToggle={id => setDraftInterests(current => { const next = current.includes(id) ? current.filter(item => item !== id) : current.length < 8 ? [...current, id] : current; void preAuthOnboarding.write(next).catch(() => undefined); return next; })} onBack={() => setAuthScreen('welcome')} onContinue={() => setAuthScreen('register')} /> : authScreen === 'register' ? <RegistrationScreen onAuthenticated={setSession} onBack={() => setAuthScreen('interests')} onLogin={() => setAuthScreen('login')} /> : authScreen === 'login' ? <LoginScreen initialIdentifier={loginIdentifier} onAuthenticated={setSession} onBack={() => setAuthScreen('welcome')} onCreate={() => setAuthScreen('interests')} /> : <WelcomeScreen saving={quickLoginBusy} onCreate={() => setAuthScreen('interests')} onLogin={identifier => { void loginFromWelcome(identifier); }} />}
-    </SafeAreaProvider>
+    </NativeNavigationLogout.Provider></NativeNavigationSession.Provider></SafeAreaProvider>
   );
 }
-
-const styles = StyleSheet.create({
-  loading: { flex: 1, backgroundColor: '#0A0C0F', alignItems: 'center', justifyContent: 'center' },
-});

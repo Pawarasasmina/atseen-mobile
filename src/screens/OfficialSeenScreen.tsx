@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BackHandler, Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { BackHandler, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { StatusEye } from '../components/StatusEye';
@@ -25,7 +25,6 @@ export function OfficialSeenScreen({ onClose }: { onClose: () => void }) {
       <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 24 }}>How @seen works — discover people, share your stories, and connect through what matters to you.</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>{guides.map(([label], index) => <Pressable key={label} accessibilityRole="tab" accessibilityState={{ selected: guide === index }} onPress={() => setGuide(index)} style={{ borderRadius: 20, paddingHorizontal: 15, paddingVertical: 10, backgroundColor: guide === index ? colors.blue : colors.surface }}><Text style={{ color: guide === index ? colors.bg : colors.text }}>{label}</Text></Pressable>)}</ScrollView>
       <View style={{ backgroundColor: colors.surface, padding: 20, borderRadius: 18, gap: 14 }}><Text style={{ color: colors.blue }}>{guides[guide][0]}</Text><Text style={{ color: colors.text, fontSize: 22, fontWeight: '700' }}>{guides[guide][1]}</Text><Text style={{ color: colors.muted, lineHeight: 24 }}>{guides[guide][2]}</Text></View>
-      <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(`${WEB_BASE_URL}/profile/seen`).catch(() => undefined)}><Text style={{ color: colors.blue, paddingVertical: 12 }}>Open the full @seen guide</Text></Pressable>
     </ScrollView>
   </View>;
 }

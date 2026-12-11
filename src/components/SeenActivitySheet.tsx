@@ -1,9 +1,10 @@
+import { useNativeNavigation } from './NativeNavigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, FlatList, Image, Linking, Modal, Platform, Pressable, RefreshControl, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, FlatList, Image, Modal, Platform, Pressable, RefreshControl, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import * as SecureStore from 'expo-secure-store';
-import { api, resolveMediaUrl, WEB_BASE_URL } from '../services/api';
+import { api, resolveMediaUrl } from '../services/api';
 import type { ActivityDirection, ActivityItem, ActivityResult, ActivityLedgerEntry } from '../services/activityTypes';
 import type { Session, User } from '../types';
 import { activityAmount, mergeActivity } from '../utils/activityPresentation';
@@ -39,6 +40,7 @@ function Summary({ people, count, sent, onPress }: { people: User[]; count: numb
 }
 
 export function SeenActivitySheet({ session, visible, onClose }: { session: Session; visible: boolean; onClose: () => void }) {
+  const { openAppLink, nativeDestination } = useNativeNavigation();
   const insets = useSafeAreaInsets();
   const [direction, setDirection] = useState<ActivityDirection>('received'), [filter, setFilter] = useState('all');
   const [ledger, setLedger] = useState<ActivityLedgerEntry[]>([]), [ledgerMore, setLedgerMore] = useState(false);
@@ -78,7 +80,7 @@ export function SeenActivitySheet({ session, visible, onClose }: { session: Sess
     return () => { revision.current++; controller.current?.abort(); clearInterval(timer); subscription.remove(); locked.current = false; };
   }, [visible, load]);
   useEffect(() => { if (!visible) return; let alive = true; api.getWallet().then(result => { if (alive) { setBalance(result.wallet.balance); setWalletRate(result.wallet.starsPerUsd || 10); } }).catch(() => {}); return () => { alive = false; }; }, [visible, filter]);
-  const openWeb = async (path: string) => { try { await Linking.openURL(`${WEB_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`); } catch { setError('Could not open this activity. Please try again.'); } };
+  const openWeb = openAppLink;
   const open = async (item: ActivityItem) => {
     const route = item.route || item.actionPath || '';
     const messageUser = /^\/(?:fan\/)?messages\?/.test(route) ? new URLSearchParams(route.split('?')[1]).get('with') : null;
@@ -127,7 +129,7 @@ export function SeenActivitySheet({ session, visible, onClose }: { session: Sess
     {person ? <Modal animationType="slide" onRequestClose={() => setPerson(null)}><PublicProfileScreen person={person} session={session} onClose={() => setPerson(null)} /></Modal> : null}
     {target && /WORLD/.test(target.type) ? <Modal animationType="slide" onRequestClose={() => setTarget(null)}><WorldViewerScreen id={target.id} session={session} onClose={() => setTarget(null)} /></Modal> : target && /SEEN|EXPERIENCE/.test(target.type) ? <Modal animationType="slide" onRequestClose={() => setTarget(null)}><SeenDetailsScreen initialSeen={{ id: target.id, kind: 'SEEN' }} session={session} onClose={() => setTarget(null)} onFeedUpdate={() => {}} /></Modal> : target && /POST|NOTE/.test(target.type) ? <WallNoteScreen post={{ id: target.id } as import('../types').WallPost} session={session} onClose={() => setTarget(null)} updatePost={() => {}} onRemove={() => setTarget(null)} /> : null}
     {wallet ? <WalletScreen profile={session.user as import('../types').UnifiedProfile['profile']} onClose={() => setWallet(false)} onSaved={() => void load(currentPage.current, 'quiet')} openWeb={path => void openWeb(path)} /> : null}
-  </SafeAreaView></Modal>;
+  </SafeAreaView>{nativeDestination}</Modal>;
 }
 function ActivityChat({ conversation, session, onClose }: { conversation: import('../types').Conversation; session: Session; onClose: () => void }) {
   const { ChatModal } = require('../screens/MessagesScreen') as typeof import('../screens/MessagesScreen');

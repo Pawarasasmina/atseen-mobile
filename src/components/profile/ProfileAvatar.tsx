@@ -1,4 +1,5 @@
 import { HintAnchor } from '../FirstTimeHints';
+import { useScreenActive } from '../RetainedTabs';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, AppState, Easing, Pressable, StyleSheet, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
@@ -15,6 +16,7 @@ export function ProfileAvatar({ profile, hasStories, worldId, worldTitle, onOpen
   orbitTrigger?: number; profile: UnifiedProfile['profile']; hasStories: boolean; worldId?: string; worldTitle?: string;
   onOpenWorld: () => void; onOpenStories: () => void; onAddStory: () => void; owner?: boolean; onOpenPhoto?: () => void;
 }) {
+  const screenActive = useScreenActive();
   const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
   const orbit = useRef(new Animated.Value(0)).current, pulse = useRef(new Animated.Value(0)).current, press = useRef(new Animated.Value(1)).current;
@@ -29,29 +31,29 @@ export function ProfileAvatar({ profile, hasStories, worldId, worldTitle, onOpen
   }, []);
   useEffect(() => {
     if (!worldId || reduceMotion === null) return;
-    if (reduceMotion || !foreground) { orbit.setValue(1); return; }
+    if (reduceMotion || (!foreground || !screenActive)) { orbit.setValue(1); return; }
     if (played.current.has(worldId)) return;
     played.current.add(worldId); orbit.setValue(0);
-    const animation = Animated.timing(orbit, { toValue: 1, duration: PROFILE_AVATAR_MOTION.orbitDuration, delay: PROFILE_AVATAR_MOTION.orbitDelay, easing: Easing.bezier(...PROFILE_AVATAR_MOTION.orbitBezier), useNativeDriver: true });
+    const animation = Animated.timing(orbit, { toValue: 1, duration: PROFILE_AVATAR_MOTION.orbitDuration, delay: PROFILE_AVATAR_MOTION.orbitDelay, easing: Easing.bezier(...PROFILE_AVATAR_MOTION.orbitBezier), useNativeDriver: true, isInteraction: false });
     animation.start();
     return () => { animation.stop(); orbit.setValue(1); };
-  }, [orbit, worldId, reduceMotion, foreground]);
+  }, [orbit, worldId, reduceMotion, foreground, screenActive]);
   useEffect(() => {
-    if (!hasStories || reduceMotion !== false || !foreground) { pulse.setValue(0); return; }
+    if (!hasStories || reduceMotion !== false || (!foreground || !screenActive)) { pulse.setValue(0); return; }
     const animation = Animated.loop(Animated.sequence([
-      Animated.timing(pulse, { toValue: 1, duration: PROFILE_AVATAR_MOTION.storyPulseDuration / 2, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-      Animated.timing(pulse, { toValue: 0, duration: PROFILE_AVATAR_MOTION.storyPulseDuration / 2, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      Animated.timing(pulse, { toValue: 1, duration: PROFILE_AVATAR_MOTION.storyPulseDuration / 2, easing: Easing.inOut(Easing.sin), useNativeDriver: true, isInteraction: false }),
+      Animated.timing(pulse, { toValue: 0, duration: PROFILE_AVATAR_MOTION.storyPulseDuration / 2, easing: Easing.inOut(Easing.sin), useNativeDriver: true, isInteraction: false }),
     ]));
     animation.start(); return () => animation.stop();
-  }, [hasStories, reduceMotion, foreground, pulse]);
+  }, [hasStories, reduceMotion, foreground, screenActive, pulse]);
   useEffect(() => {
-    if (!orbitTrigger || !worldId || reduceMotion !== false || !foreground) return;
+    if (!orbitTrigger || !worldId || reduceMotion !== false || (!foreground || !screenActive)) return;
     orbit.stopAnimation(); orbit.setValue(0);
-    const animation = Animated.timing(orbit, { toValue: 1, duration: PROFILE_AVATAR_MOTION.orbitDuration, easing: Easing.inOut(Easing.cubic), useNativeDriver: true });
+    const animation = Animated.timing(orbit, { toValue: 1, duration: PROFILE_AVATAR_MOTION.orbitDuration, easing: Easing.inOut(Easing.cubic), useNativeDriver: true, isInteraction: false });
     animation.start();
     return () => { animation.stop(); orbit.setValue(1); };
-  }, [orbitTrigger, worldId, reduceMotion, foreground, orbit]);
-  const pressTo = (toValue: number) => Animated.timing(press, { toValue, duration: reduceMotion ? 0 : PROFILE_AVATAR_MOTION.pressDuration, useNativeDriver: true }).start();
+  }, [orbitTrigger, worldId, reduceMotion, foreground, screenActive, orbit]);
+  const pressTo = (toValue: number) => Animated.timing(press, { toValue, duration: reduceMotion ? 0 : PROFILE_AVATAR_MOTION.pressDuration, useNativeDriver: true, isInteraction: false }).start();
   return <HintAnchor id="photo" enabled={hasStories} style={s.shell}>
     {worldId ? <View pointerEvents="none" style={s.orbitTrack}><Svg width={PROFILE_ORBIT_SIZE} height={PROFILE_ORBIT_SIZE}><Circle cx={PROFILE_ORBIT_SIZE / 2} cy={PROFILE_ORBIT_SIZE / 2} r={(PROFILE_ORBIT_SIZE - 1) / 2} stroke="rgba(156,203,255,.3)" strokeWidth={1} strokeDasharray="3 3" fill="none" /></Svg></View> : null}
     {hasStories ? <Animated.View pointerEvents="none" style={[s.halo, { opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [.35, .8] }), transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.05] }) }] }]} /> : null}

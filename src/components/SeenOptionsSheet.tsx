@@ -1,9 +1,11 @@
+import { useNativeNavigation } from './NativeNavigation';
+import { SeenEye } from './SeenEye';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, DeviceEventEmitter, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { api, resolveMediaUrl, WEB_BASE_URL } from '../services/api';
+import { api, resolveMediaUrl } from '../services/api';
 import { downloadSeenOwnerPdf, saveOwnSeenOffline } from '../services/seenOffline';
 import { seenMenuActions } from '../utils/seenMenu';
 import { seenId } from '../utils/seenPresentation';
@@ -19,11 +21,12 @@ const reportReasons = ['SPAM', 'FALSE_INFORMATION', 'HARASSMENT', 'HATE', 'NUDIT
 function MenuIcon({ icon, color }: { icon: string; color: string }) {
   if (icon === 'map-pin') return <Svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round"><Path d="M12 17v5M5 9l7-7 7 7-2 1v4l2 3H5l2-3v-4z" /></Svg>;
   if (icon === 'plus-circle') return <Svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.7} strokeLinecap="round"><Circle cx={12} cy={12} r={9} strokeDasharray="4 3" /><Path d="M12 8.5v7M8.5 12h7" /></Svg>;
-  if (icon === 'eye') return <Svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.7}><Path d="M2 12C5.3 7.8 18.7 7.8 22 12 18.7 16.2 5.3 16.2 2 12z" /><Circle cx={12} cy={12} r={2.6} fill={color} stroke="none" /></Svg>;
+  if (icon === 'eye') return <SeenEye size={15} color={color} />;
   return <Feather name={icon as keyof typeof Feather.glyphMap} size={15} color={color} />;
 }
 
 export function SeenOptionsSheet({ visible, item, own, accessToken, engagement, onClose, onShare, onChange, onEngagement, onRemoved }: Props) {
+  const { openAppLink, nativeDestination } = useNativeNavigation();
   const insets = useSafeAreaInsets();
   const [record, setRecord] = useState(item), [panel, setPanel] = useState<Panel>('menu');
   const [pending, setPending] = useState(''), [error, setError] = useState(''), [message, setMessage] = useState(''), [loading, setLoading] = useState(false);
@@ -32,17 +35,9 @@ export function SeenOptionsSheet({ visible, item, own, accessToken, engagement, 
   const [insights, setInsights] = useState<Awaited<ReturnType<typeof api.getSeenInsights>>['insights'] | null>(null);
   const [retry, setRetry] = useState(0);
   const busy = useRef(false);
-  const editorOpened = useRef(false);
   const shareAfterDismiss = useRef(false);
   const id = seenId(item);
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active' || !editorOpened.current) return;
-      editorOpened.current = false;
-      api.getSeen(id, accessToken).then(({ publication }) => onChange(publication)).catch(() => {});
-    });
-    return () => subscription.remove();
-  }, [id, accessToken, onChange]);
+  useEffect(() => { const subscription = DeviceEventEmitter.addListener('seen:updated', (next: Seen) => { if (seenId(next) === id) setRecord(current => ({ ...current, ...next })); }); return () => subscription.remove(); }, [id]);
   useEffect(() => {
     if (!visible) return;
     let alive = true; setRecord(item); setPanel('menu'); setReportOpen(false); setReportOpening(false); setError(''); setMessage(''); setReason(''); setName('');
@@ -86,7 +81,7 @@ export function SeenOptionsSheet({ visible, item, own, accessToken, engagement, 
       if (key === 'pin') { const result = await api.pinSeen(id, !record.isPinned, version(), accessToken); change(result.publication); setMessage(record.isPinned ? 'Unpinned.' : 'Pinned to profile.'); }
       if (key === 'offline') { await saveOwnSeenOffline(record); setMessage('Offline PDF saved. You can also save a copy to Files from the share sheet.'); }
       if (key === 'owner-pdf') { await downloadSeenOwnerPdf(id, record.title || 'Seen', accessToken); setMessage('Owner PDF ready.'); }
-      if (key === 'edit' || key === 'cover') { editorOpened.current = true; await Linking.openURL(`${WEB_BASE_URL}/studio/seens/${encodeURIComponent(id)}/edit?from=seen${key === 'cover' ? '&focus=cover' : ''}`); onClose(); }
+      if (key === 'edit' || key === 'cover') { await openAppLink(`/studio/seens/${encodeURIComponent(id)}/edit?from=seen${key === 'cover' ? '&focus=cover' : ''}`); }
     });
   };
   const metadata = ['Seen', `${record.chapters?.length || 0} chapters`, relativeTime(record.publishedAt || record.createdAt), record.series?.name].filter(Boolean).join(' · ');
@@ -109,6 +104,7 @@ export function SeenOptionsSheet({ visible, item, own, accessToken, engagement, 
         {panel === 'insights' && !loading && insights ? <View style={s.section}><Text style={s.subtitle}>{record.title}</Text><Text style={s.total}>{compact(insights.totalViews)}</Text><Text style={s.subtitle}>views · {compact(insights.todayViews)} today</Text><View accessibilityLabel="Views over the last seven days" style={s.chart}>{Array.from({ length: 7 }, (_, index) => { const date = new Date(); date.setDate(date.getDate() - 6 + index); const key = date.toISOString().slice(0, 10); const count = insights.dailyViews?.find((row) => (row._id || row.date) === key)?.value || 0; const max = Math.max(1, ...(insights.dailyViews || []).map((row) => row.value || 0)); return <View key={key} style={s.barColumn}><Text style={s.meta}>{count}</Text><View style={[s.bar, { height: Math.max(4, count / max * 80) }]} /></View>; })}</View><Text style={s.subtitle}>Read to the end: {insights.readToEndPercent == null ? 'Not available' : `${insights.readToEndPercent}%`}</Text><View style={s.metrics}>{[['Reactions', insights.reactions], ['Saves', insights.saves], ['Shares', insights.shares], ['Comments', insights.comments]].map(([label, count]) => <View key={label} style={s.metric}><Text style={s.rowTitle}>{compact(Number(count))}</Text><Text style={s.meta}>{label}</Text></View>)}</View><Text style={s.rowTitle}>Where they came from</Text>{insights.trafficSources?.map((source) => <View key={source.source} style={s.source}><Text style={s.subtitle}>{source.source}</Text><Text style={s.rowTitle}>{source.percent}%</Text></View>)}<Text style={s.meta}>Only you see this</Text></View> : null}
       </ScrollView>
     </View></View>
+    {nativeDestination}
   </Modal><UniversalReportSheet visible={visible && reportOpen} title="Report seen" onClose={() => { setReportOpen(false); setReportOpening(false); onClose(); }} onSubmit={(selectedReason) => api.reportSeen(id, selectedReason, accessToken)} /></>;
 }
 const s = StyleSheet.create({

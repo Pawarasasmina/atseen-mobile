@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { Animated, Easing, Image, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useScreenActive } from './RetainedTabs';
 import { resolveMediaUrl } from '../services/api';
 import type { ChatGift } from '../types';
 import type { Gift } from '../services/giftTypes';
@@ -22,6 +23,7 @@ function config(gift: ChatGift | Gift) {
 const range = (value: Animated.Value, outputRange: number[] | string[]) => value.interpolate({ inputRange: [0, 1], outputRange: outputRange as never });
 
 export function GiftArt({ active = true, celebration = false, loopCelebration = false, gift, size, style }: { active?: boolean; celebration?: boolean; loopCelebration?: boolean; gift: ChatGift | Gift; shine?: boolean; size?: number; style?: StyleProp<ViewStyle> }) {
+  const screenActive = useScreenActive();
   const phase = useRef(new Animated.Value(0)).current;
   const shine = useRef(new Animated.Value(0)).current;
   const item = useMemo(() => config(gift), [gift]);
@@ -30,15 +32,15 @@ export function GiftArt({ active = true, celebration = false, loopCelebration = 
   const positionX = Math.max(-40, Math.min(40, Number(item.imagePositionX || 0)));
   const positionY = Math.max(-40, Math.min(40, Number(item.imagePositionY || 0)));
   useEffect(() => {
-    if (!active) return;
+    if (!active || !screenActive) return;
     phase.setValue(0); shine.setValue(0);
     const duration = celebration ? (item.tier === 'SMALL' ? 700 : item.tier === 'MID' ? 900 : 1400) : ['spin', 'coin'].includes(item.idleMotion) ? 2600 : 1800;
-    const entrance = Animated.timing(phase, { toValue: 1, duration, easing: Easing.out(Easing.cubic), useNativeDriver: true });
-    const motion = celebration ? loopCelebration ? Animated.loop(Animated.sequence([entrance, Animated.delay(850), Animated.timing(phase, { toValue: 0, duration: 1, useNativeDriver: true })])) : entrance : Animated.loop(Animated.sequence([Animated.timing(phase, { toValue: 1, duration, easing: Easing.inOut(Easing.sin), useNativeDriver: true }), Animated.timing(phase, { toValue: 0, duration, easing: Easing.inOut(Easing.sin), useNativeDriver: true })]));
-    const sweep = Animated.loop(Animated.sequence([Animated.delay(Math.max(200, Number(item.motionDelay || 0))), Animated.timing(shine, { toValue: 1, duration: 900, useNativeDriver: true }), Animated.timing(shine, { toValue: 0, duration: 2700, useNativeDriver: true })]));
+    const entrance = Animated.timing(phase, { toValue: 1, duration, easing: Easing.out(Easing.cubic), useNativeDriver: true, isInteraction: false });
+    const motion = celebration ? loopCelebration ? Animated.loop(Animated.sequence([entrance, Animated.delay(850), Animated.timing(phase, { toValue: 0, duration: 1, useNativeDriver: true, isInteraction: false })])) : entrance : Animated.loop(Animated.sequence([Animated.timing(phase, { toValue: 1, duration, easing: Easing.inOut(Easing.sin), useNativeDriver: true, isInteraction: false }), Animated.timing(phase, { toValue: 0, duration, easing: Easing.inOut(Easing.sin), useNativeDriver: true, isInteraction: false })]));
+    const sweep = Animated.loop(Animated.sequence([Animated.delay(Math.max(200, Number(item.motionDelay || 0))), Animated.timing(shine, { toValue: 1, duration: 900, useNativeDriver: true, isInteraction: false }), Animated.timing(shine, { toValue: 0, duration: 2700, useNativeDriver: true, isInteraction: false })]));
     motion.start(); if (item.showShine) sweep.start();
     return () => { motion.stop(); sweep.stop(); };
-  }, [active, celebration, loopCelebration, item.id, item.idleMotion, item.motionDelay, item.showShine, item.tier, phase, shine]);
+  }, [active, screenActive, celebration, loopCelebration, item.id, item.idleMotion, item.motionDelay, item.showShine, item.tier, phase, shine]);
   const idle: Record<string, object[]> = {
     beat: [{ scale: range(phase, [.94, 1.08]) }], sway: [{ rotate: range(phase, ['-5deg', '5deg']) }], hover: [{ translateY: range(phase, [3, -5]) }], floaty: [{ translateY: range(phase, [5, -7]) }, { rotate: range(phase, ['-2deg', '2deg']) }], glowp: [{ scale: range(phase, [.98, 1.04]) }], rev: [{ translateX: range(phase, [-2, 2]) }, { rotate: range(phase, ['-1deg', '1deg']) }], spin: [{ rotate: range(phase, ['0deg', '360deg']) }], coin: [{ scaleX: range(phase, [1, .14]) }], flick: [{ rotate: range(phase, ['-2deg', '3deg']) }, { scale: range(phase, [.96, 1.05]) }], bob2: [{ translateY: range(phase, [2, -4]) }, { rotate: range(phase, ['-3deg', '3deg']) }], pulse: [{ scale: range(phase, [.95, 1.07]) }],
   };

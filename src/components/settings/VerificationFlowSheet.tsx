@@ -1,6 +1,7 @@
+import { useNativeNavigation } from '../NativeNavigation';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, AppState, Linking, Text } from 'react-native';
-import { api, WEB_BASE_URL } from '../../services/api';
+import { Alert, AppState, Text } from 'react-native';
+import { api } from '../../services/api';
 import { SettingsBottomSheet } from './SettingsBottomSheet';
 import { SettingsButton as Button, SettingsFeedback as Feedback, SettingsRow as Row, settingsStyles as s } from './SettingsPrimitives';
 import { useSettingsResource } from './useSettingsResource';
@@ -11,6 +12,7 @@ import { AccountTypeSheet } from './AccountTypeSheet';
 
 export type VerificationView = 'verify' | 'setup' | 'bank' | 'payouts' | 'holds';
 export function VerificationFlowSheet({ username = '', initialView = 'verify', onClose, onSaved, onEligibility }: { username?: string; initialView?: VerificationView; onClose: () => void; onSaved: () => void; onEligibility?: () => void }) {
+  const { openAppLink, nativeDestination } = useNativeNavigation();
   const [view, setView] = useState<VerificationView>(initialView), [busy, setBusy] = useState(false), [payoutPage, setPayoutPage] = useState('overview');
   const locked = useRef(false);
   const [accountOpen, setAccountOpen] = useState(false), [identityKey, setIdentityKey] = useState(0);
@@ -40,6 +42,6 @@ export function VerificationFlowSheet({ username = '', initialView = 'verify', o
           <Button title="Holds & refunds" onPress={() => go('holds')} />
         </> : null}<Button title="Back" onPress={() => go('verify')} />
       </>}
-    {accountOpen ? account.data ? <AccountTypeSheet account={account.data} onClose={() => { setAccountOpen(false); setIdentityKey(key => key + 1); }} onSaved={result => { account.setData(result); changed(); }} openWeb={path => { void Linking.openURL(`${WEB_BASE_URL}${path}`).catch(() => Alert.alert('Unable to open dashboard', 'Please try again.')); }} /> : <Feedback loading={account.loading} error={account.error} retry={() => void account.reload()} /> : null}
-  </SettingsBottomSheet>;
+    {accountOpen ? account.data ? <AccountTypeSheet account={account.data} onClose={() => { setAccountOpen(false); setIdentityKey(key => key + 1); }} onSaved={result => { account.setData(result); changed(); }} openWeb={path => { void openAppLink(path).catch(() => Alert.alert('Unable to open dashboard', 'Please try again.')); }} /> : <Feedback loading={account.loading} error={account.error} retry={() => void account.reload()} /> : null}
+  {nativeDestination}</SettingsBottomSheet>;
 }

@@ -9,7 +9,7 @@ import { captureRef, releaseCapture } from 'react-native-view-shot';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Polyline } from 'react-native-svg';
 import { api } from '../services/api';
-import type { User } from '../types';
+import type { User, DiscoverStory } from '../types';
 import { storyAudiences, nextStoryAudience, storyTextStyles, storyGradients, storyPublishKey, validateStoryVideo, type StoryAudience, type StoryDrawing, type StoryMention, type StoryText } from '../utils/storyEditor';
 import { StorySticker, storyTextAppearance } from './StoryEditorOverlays';
 import { Avatar } from './Avatar';
@@ -25,11 +25,11 @@ function PreviewVideo({ uri, onReady, onError }: { uri: string; onReady: () => v
   return <VideoView player={player} contentFit="contain" nativeControls={false} style={StyleSheet.absoluteFill} />;
 }
 
-export function StoryComposer({ accessToken, onBack, onDone, onPublish }: { onPublish?: (file: { uri: string; type: string; name: string }, caption: string, metadata: object) => Promise<void>; accessToken: string; onBack: () => void; onDone: () => void }) {
+export function StoryComposer({ accessToken, onBack, onDone, onPublish, initialAsset, sourceStory, closeRequest }: { closeRequest?: { current: (() => void) | null }; initialAsset?: Asset; sourceStory?: DiscoverStory; onPublish?: (file: { uri: string; type: string; name: string }, caption: string, metadata: object) => Promise<void>; accessToken: string; onBack: () => void; onDone: () => void }) {
   const insets = useSafeAreaInsets(), [permission, requestPermission] = useCameraPermissions();
   const camera = useRef<CameraView>(null), canvas = useRef<ComponentRef<typeof View>>(null), lock = useRef(false), mounted = useRef(true), mediaReady = useRef(false), publishKey = useRef(storyPublishKey());
-  const [asset, setAsset] = useState<Asset | null>(null), [editing, setEditing] = useState(false), [facing, setFacing] = useState<'front' | 'back'>('back'), [foreground, setForeground] = useState(true);
-  const [texts, setTexts] = useState<StoryText[]>([]), [mentions, setMentions] = useState<StoryMention[]>([]), [drawing, setDrawing] = useState<StoryDrawing[]>([]);
+  const [asset, setAsset] = useState<Asset | null>(initialAsset || null), [editing, setEditing] = useState(Boolean(initialAsset)), [facing, setFacing] = useState<'front' | 'back'>('back'), [foreground, setForeground] = useState(true);
+  const [texts, setTexts] = useState<StoryText[]>(() => sourceStory && !sourceStory.editorMetadata?.flattened ? sourceStory.editorMetadata?.textOverlays || [] : []), [mentions, setMentions] = useState<StoryMention[]>([]), [drawing, setDrawing] = useState<StoryDrawing[]>([]);
   const [question, setQuestion] = useState<{ id: string; prompt: string; x: number; y: number; scale: number; rotation?: number } | null>(null);
   const [audience, setAudience] = useState<StoryAudience>('everyone'), [panel, setPanel] = useState<'text' | 'mention' | 'question' | null>(null);
   const [activeId, setActiveId] = useState(''), [color, setColor] = useState('#FFFFFF'), [drawingMode, setDrawingMode] = useState(false), [hint, setHint] = useState(true);
@@ -42,10 +42,10 @@ export function StoryComposer({ accessToken, onBack, onDone, onPublish }: { onPu
   const initialPhotoFraming = useRef(true);
   const cameraRequested = useRef(false);
   useEffect(() => {
-    if (!permission || permission.granted || !permission.canAskAgain || cameraRequested.current) return;
+    if (initialAsset || !permission || permission.granted || !permission.canAskAgain || cameraRequested.current) return;
     cameraRequested.current = true;
     void requestPermission().catch(() => setCameraError('Camera unavailable. Choose media or write a story.'));
-  }, [permission, requestPermission]);
+  }, [permission, requestPermission, initialAsset]);
   const editorInput = useRef<ComponentRef<typeof TextInput>>(null);
   const [gradient, setGradient] = useState(0), [searchError, setSearchError] = useState(''), [searchRetry, setSearchRetry] = useState(0);
   const finishEditing = () => { Keyboard.dismiss(); setPanel(null); };
@@ -55,6 +55,7 @@ export function StoryComposer({ accessToken, onBack, onDone, onPublish }: { onPu
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => { const sub = AppState.addEventListener('change', state => { cameraIsReady.current = false; setCameraReady(false); setCameraVersion(++cameraSession.current); setForeground(state === 'active'); }); return () => sub.remove(); }, []);
   const close = () => { if (lock.current) return; if (panel) return setPanel(null); if (asset || texts.some(t => t.text.trim()) || drawing.length) Alert.alert('Discard story?', 'Your story has not been shared.', [{ text: 'Keep editing', style: 'cancel' }, { text: 'Discard', style: 'destructive', onPress: onBack }]); else onBack(); };
+  useEffect(() => { if (closeRequest) closeRequest.current = close; return () => { if (closeRequest) closeRequest.current = null; }; });
   useEffect(() => { const sub = BackHandler.addEventListener('hardwareBackPress', () => { close(); return true; }); return () => sub.remove(); });
   useEffect(() => {
     if (panel !== 'mention') { setPeople([]); setSearching(false); return; }
@@ -110,10 +111,10 @@ export function StoryComposer({ accessToken, onBack, onDone, onPublish }: { onPu
     if (!asset && !texts.some(t => t.text.trim()) && !drawing.length && !mentions.length) return setError('Add a photo, video or text first.');
     if (asset && !mediaReady.current) return setError('Wait for your media to load before sharing.');
     lock.current = true; setBusy(true); setError(''); let captured = '';
-    try { const video = asset?.type.startsWith('video/'); const metadata = { transform: { scale: mediaTransform.scale, translateX: mediaTransform.x, translateY: mediaTransform.y, rotation: 0 }, mediaFraming: { fitMode: mediaTransform.scale < 1 ? 'fit' : 'fill', scale: mediaTransform.scale, translateX: mediaTransform.x, translateY: mediaTransform.y }, flattened: !video, textOverlays: texts.filter(t => t.text.trim()), mentions, drawing, ...(question ? { questionSticker: question } : {}) }; let upload = asset;
+    try { const video = asset?.type.startsWith('video/'); const metadata = { ...(sourceStory ? { sharedCard: { kind: 'story', destinationRoute: `/stories/${sourceStory.id}`, x: 50, y: 90, scale: 1 } } : {}), transform: { scale: mediaTransform.scale, translateX: mediaTransform.x, translateY: mediaTransform.y, rotation: 0 }, mediaFraming: { fitMode: mediaTransform.scale < 1 ? 'fit' : 'fill', scale: mediaTransform.scale, translateX: mediaTransform.x, translateY: mediaTransform.y }, flattened: !video, textOverlays: texts.filter(t => t.text.trim()), mentions, drawing, ...(question ? { questionSticker: question } : {}) }; let upload = asset;
       if (!video) { captured = await captureRef(canvas, { format: 'jpg', quality: .95, width: 1080, height: Math.round(1080 * size.height / size.width), result: 'tmpfile' }); upload = { uri: captured, type: 'image/jpeg', name: 'story.jpg' }; }
       if (!upload) throw new Error('Could not prepare your story.');
-      if (onPublish) await onPublish(upload, texts.map(t => t.text.trim()).filter(Boolean).join('\n'), metadata); else await api.createStory(upload, texts.map(t => t.text.trim()).filter(Boolean).join('\n'), metadata, accessToken, { audience, publishKey: publishKey.current, nativeFileUpload: true }); onDone();
+      if (onPublish) await onPublish(upload, texts.map(t => t.text.trim()).filter(Boolean).join('\n'), metadata); else await api.createStory(upload, texts.map(t => t.text.trim()).filter(Boolean).join('\n'), metadata, accessToken, { audience, publishKey: publishKey.current, nativeFileUpload: true, ...(sourceStory ? { sourceStoryId: sourceStory.id } : {}) }); onDone();
     } catch (failure) { if (mounted.current) setError(failure instanceof Error ? failure.message : 'Story upload failed. Your draft is still here.'); }
     finally { if (captured) releaseCapture(captured); lock.current = false; if (mounted.current) setBusy(false); }
   };
@@ -124,6 +125,7 @@ export function StoryComposer({ accessToken, onBack, onDone, onPublish }: { onPu
         <LinearGradient colors={storyGradients[gradient % storyGradients.length]} style={StyleSheet.absoluteFill} />
         {!editing && permission?.granted && foreground && !cameraError ? <CameraView key={`${facing}-${cameraVersion}`} ref={camera} facing={facing} pointerEvents="none" onCameraReady={() => { if (cameraVersion === cameraSession.current) { cameraIsReady.current = true; setCameraReady(true); } }} onMountError={() => { if (cameraVersion === cameraSession.current) { cameraIsReady.current = false; setCameraReady(false); setCameraError('Camera unavailable. Switch camera or choose media.'); } }} style={StyleSheet.absoluteFill} /> : null}
         {asset ? <>{!asset.type.startsWith('video/') ? <Image source={{ uri: asset.uri }} blurRadius={35} style={StyleSheet.absoluteFill} /> : null}<View style={[StyleSheet.absoluteFill, { transform: [{ translateX: mediaTransform.x / 100 * size.width }, { translateY: mediaTransform.y / 100 * size.height }, { scale: mediaTransform.scale }] }]}>{asset.type.startsWith('video/') ? <PreviewVideo uri={asset.uri} onReady={() => { mediaReady.current = true; }} onError={() => { mediaReady.current = false; setError('Could not play this video. Choose another clip.'); }} /> : <Image source={{ uri: asset.uri }} resizeMode="contain" onLoad={event => { mediaReady.current = true; const source = event.nativeEvent.source; if (source.width && source.height) { const aspect = source.width / source.height; setMediaAspect(aspect); if (initialPhotoFraming.current) { initialPhotoFraming.current = false; const frameAspect = size.width / size.height; setMediaTransform({ scale: Math.max(aspect / frameAspect, frameAspect / aspect), x: 0, y: 0 }); } } }} onError={() => { mediaReady.current = false; setError('Could not load this photo. Choose another.'); }} style={StyleSheet.absoluteFill} />}</View></> : null}
+        {sourceStory ? <View pointerEvents="none" style={{ position: 'absolute', left: 22, right: 22, bottom: 35, padding: 14, borderRadius: 18, backgroundColor: 'rgba(5,8,13,.78)' }}><Text style={{ color: '#FFFFFF', fontWeight: '800' }}>@{sourceStory.owner?.username || 'creator'} ? Original story</Text></View> : null}
         <View pointerEvents="none" style={StyleSheet.absoluteFill}><Svg width="100%" height="100%" viewBox="0 0 100 177.777" preserveAspectRatio="none">{drawing.map(stroke => <Polyline key={stroke.id} points={stroke.points.map(p => `${p.x},${p.y}`).join(' ')} fill="none" stroke={stroke.color} strokeWidth={stroke.size} strokeLinecap="round" strokeLinejoin="round" />)}</Svg></View>
         {editing && !drawingMode && !busy ? <StoryMediaGestures transform={mediaTransform} width={size.width} height={size.height} hasMedia={Boolean(asset)} fillScale={Math.max(mediaAspect / (size.width / size.height), (size.width / size.height) / mediaAspect)} onChange={value => { changed(); setMediaTransform(value); }} onTap={addText} /> : null}
         {texts.map(t => <StorySticker key={t.id} x={t.x} y={t.y} width={size.width} height={size.height} editable={!busy && !drawingMode} scale={t.fontSize / 28} rotation={t.rotation || 0} onDelete={() => { changed(); setTexts(items => items.filter(item => item.id !== t.id)); }} onMove={(x, y, scale, rotation) => { changed(); setTexts(items => items.map(item => item.id === t.id ? { ...item, x, y, fontSize: Math.max(12, Math.min(96, scale * 28)), rotation } : item)); }} onPress={() => { setActiveId(t.id); setPanel('text'); }}><Text style={[s.overlayText, storyTextAppearance(t)]}>{t.text}</Text></StorySticker>)}
