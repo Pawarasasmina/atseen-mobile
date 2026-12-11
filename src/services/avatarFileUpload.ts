@@ -7,7 +7,7 @@ export async function uploadAvatarFile(url: string, options: RequestInit, token:
   const form = options.body as FormData & { getParts?: () => { fieldName: string; string?: string; uri?: string; name?: string; type?: string }[] };
   const parts = form.getParts?.();
   if (!parts) throw Object.assign(new Error('Could not prepare the photo upload on this device. Please reopen the photo picker.'), { code: 'AVATAR_UPLOAD_FILE' });
-  const boundary = `OnlyMeAvatar${Date.now()}${Math.random().toString(36).slice(2)}`;
+  const boundary = `AtseenAvatar${Date.now()}${Math.random().toString(36).slice(2)}`;
   const encode = (value: string) => new TextEncoder().encode(value);
   const chunks: Uint8Array[] = [];
   for (const part of parts) {

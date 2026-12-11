@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "OnlyMe",
+    "name": "Atseen",
     "slug": "onlyme-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -14,8 +14,8 @@
           "NSAllowsArbitraryLoads": true,
           "NSAllowsLocalNetworking": true
         },
-        "NSCameraUsageDescription": "Allow OnlyMe to take verification photos and record video notes.",
-        "NSMicrophoneUsageDescription": "Allow OnlyMe to record voice messages and video notes."
+        "NSCameraUsageDescription": "Allow Atseen to take verification photos and record video notes.",
+        "NSMicrophoneUsageDescription": "Allow Atseen to record voice messages and video notes."
       },
       "bitcode": false
     },
@@ -23,6 +23,15 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#0A0C0F"
+        }
+      ],
       "expo-dev-client",
       "@config-plugins/react-native-webrtc",
       [
@@ -37,23 +46,23 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Allow OnlyMe to record voice messages.",
+          "microphonePermission": "Allow Atseen to record voice messages.",
           "enableBackgroundRecording": false
         }
       ],
       [
         "expo-image-picker",
         {
-          "cameraPermission": "Allow OnlyMe to take verification photos and record video notes.",
-          "microphonePermission": "Allow OnlyMe to include audio in video notes.",
-          "photosPermission": "Allow OnlyMe to select media for upload."
+          "cameraPermission": "Allow Atseen to take verification photos and record video notes.",
+          "microphonePermission": "Allow Atseen to include audio in video notes.",
+          "photosPermission": "Allow Atseen to select media for upload."
         }
       ],
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow OnlyMe to take verification photos and record video circles.",
-          "microphonePermission": "Allow OnlyMe to include audio in video circles.",
+          "cameraPermission": "Allow Atseen to take verification photos and record video circles.",
+          "microphonePermission": "Allow Atseen to include audio in video circles.",
           "recordAudioAndroid": true
         }
       ],
@@ -74,7 +83,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Allow OnlyMe to find your area when you choose Current location.",
+          "locationWhenInUsePermission": "Allow Atseen to find your area when you choose Current location.",
           "isIosBackgroundLocationEnabled": false,
           "isAndroidBackgroundLocationEnabled": false
         }
@@ -82,7 +91,7 @@
       [
         "expo-contacts",
         {
-          "contactsPermission": "Allow OnlyMe to find people you know using phone numbers in your contacts. Contact names are not uploaded and numbers are not stored."
+          "contactsPermission": "Allow Atseen to find people you know using phone numbers in your contacts. Contact names are not uploaded and numbers are not stored."
         }
       ],
       "expo-web-browser"
@@ -109,7 +118,7 @@
         "android.permission.WRITE_CONTACTS"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0A0C0F",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
