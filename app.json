@@ -16,7 +16,8 @@
         },
         "NSCameraUsageDescription": "Allow OnlyMe to take verification photos and record video notes.",
         "NSMicrophoneUsageDescription": "Allow OnlyMe to record voice messages and video notes."
-      }
+      },
+      "bitcode": false
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -64,7 +65,8 @@
         "expo-build-properties",
         {
           "android": {
-            "usesCleartextTraffic": true
+            "usesCleartextTraffic": true,
+            "extraProguardRules": "-dontwarn org.webrtc.Dav1dDecoder$Natives"
           }
         }
       ],
@@ -86,12 +88,25 @@
       "expo-web-browser"
     ],
     "android": {
+      "package": "com.atseen.onlyme",
+      "versionCode": 1,
       "usesCleartextTraffic": true,
       "permissions": [
-        "RECORD_AUDIO",
-        "MODIFY_AUDIO_SETTINGS",
-        "BLUETOOTH",
-        "BLUETOOTH_CONNECT"
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_CONNECT",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.INTERNET",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WAKE_LOCK",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.READ_CONTACTS",
+        "android.permission.WRITE_CONTACTS"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
@@ -100,6 +115,16 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false
-    }
+    },
+    "extra": {
+      "expo-navigation-bar": {
+        "enforceContrast": false,
+        "style": "dark"
+      },
+      "eas": {
+        "projectId": "11477095-b67a-4b8a-a226-7a5322038f06"
+      }
+    },
+    "owner": "tharu_neth"
   }
 }
