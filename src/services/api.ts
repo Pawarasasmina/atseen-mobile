@@ -544,6 +544,7 @@ export const api = {
   removeMessageGroupAvatar: (groupId: string, accessToken?: string) => request<{ group?: MessageGroup }>(`/messages/groups/${groupId}/avatar`, { method: 'DELETE' }, accessToken || ''),
   deleteMessageGroup: (groupId: string, accessToken?: string) => request<Record<string, unknown>>(`/messages/groups/${groupId}`, { method: 'DELETE' }, accessToken || ''),
   leaveMessageGroup: (groupId: string, accessToken?: string) => request<Record<string, unknown>>(`/messages/groups/${groupId}/leave`, { method: 'POST', body: JSON.stringify({}) }, accessToken || ''),
+  removeGroupMessageReaction: (messageId: string, accessToken?: string) => request<{ reactions?: Message['reactions'] }>(`/messages/groups/messages/${messageId}/reaction`, { method: 'DELETE' }, accessToken || ''),
   reactToGroupMessage: (messageId: string, emoji: string, accessToken?: string) => request<{ reactions?: Message['reactions'] }>(`/messages/groups/messages/${messageId}/reaction`, { method: 'PUT', body: JSON.stringify({ emoji }) }, accessToken || ''),
   deleteGroupMessage: (messageId: string, scope: 'me' | 'everyone', accessToken?: string) => request<Record<string, unknown>>(`/messages/groups/messages/${messageId}?scope=${scope}`, { method: 'DELETE' }, accessToken || ''),
   listMessages: (userId: string, options: { cursor?: string | null; directAccessWindowId?: string | null } = {}, accessToken?: string) => {
