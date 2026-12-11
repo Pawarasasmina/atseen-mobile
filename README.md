@@ -1,6 +1,6 @@
-# OnlyMe mobile
+# Atseen mobile
 
-Expo SDK 57 React Native app for the same OnlyMe backend used by the web frontend.
+Expo SDK 57 React Native app for the same Atseen backend used by the web frontend.
 
 ## Run
 

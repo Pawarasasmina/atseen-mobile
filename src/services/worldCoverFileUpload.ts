@@ -7,7 +7,7 @@ const fileError = (message: string) => Object.assign(new Error(message), { code:
 export async function uploadWorldCoverFile(url: string, options: RequestInit, token: string): Promise<Response> {
   const parts = (options.body as FormData & { getParts?: () => Part[] }).getParts?.();
   if (!parts?.some(part => part.uri)) throw fileError('Could not prepare this World cover. Please select the image or video again.');
-  const boundary = 'OnlyMeWorldCover' + Date.now() + Math.random().toString(36).slice(2);
+  const boundary = 'AtseenWorldCover' + Date.now() + Math.random().toString(36).slice(2);
   const encode = (value: string) => new TextEncoder().encode(value);
   const chunks: Uint8Array[] = [];
   for (const part of parts) {

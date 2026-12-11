@@ -14,7 +14,7 @@ function MapPreview({ place }: { place: WallPlace }) {
   useEffect(() => setFailed(false), [place.latitude, place.longitude]);
   const tiles = wallMapTiles(place, width);
   return <View accessibilityLabel={`Map preview: ${place.name}`} onLayout={event => setWidth(event.nativeEvent.layout.width)} style={s.map}>
-    {!failed ? tiles.map(tile => <Image accessibilityIgnoresInvertColors key={tile.uri} source={{ uri: tile.uri, headers: { 'User-Agent': 'OnlyMe-Mobile/1.0' } }} onError={() => setFailed(true)} style={[s.tile, { left: tile.left, top: tile.top }]} />) : null}
+    {!failed ? tiles.map(tile => <Image accessibilityIgnoresInvertColors key={tile.uri} source={{ uri: tile.uri, headers: { 'User-Agent': 'Atseen-Mobile/1.0' } }} onError={() => setFailed(true)} style={[s.tile, { left: tile.left, top: tile.top }]} />) : null}
     {failed || !tiles.length ? <View style={s.mapFallback}><Ionicons name="map-outline" color={colors.faint} size={32} /><Text style={s.hint}>{failed || place.label ? 'Map preview unavailable' : 'Select a place to preview the map'}</Text></View> : null}
     <View pointerEvents="none" style={s.mapMarker}><Text numberOfLines={1} style={s.mapLabel}>{place.name}</Text><View style={s.pulse}><View style={s.pin} /></View></View>
     <Pressable accessibilityRole="link" accessibilityLabel="OpenStreetMap contributors" onPress={() => Linking.openURL('https://www.openstreetmap.org/copyright')} style={s.credit}><Text style={s.creditText}>© OpenStreetMap</Text></Pressable>
