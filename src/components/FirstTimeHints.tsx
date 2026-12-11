@@ -39,7 +39,7 @@ export function FirstTimeHintsProvider({ userId, route, enabled = true, children
   }, [ready, enabled, foreground, blocks, revision, route, userId, width, height, insets.top, insets.bottom]);
   useEffect(() => { if (!active) return; const timer = setTimeout(dismiss, 4500); return () => clearTimeout(timer); }, [active, dismiss]);
   const value = useMemo(() => ({ active, register, changed, dismiss, block }), [active, register, changed, dismiss, block]);
-  return <Context.Provider value={value}><View style={s.root} onTouchStart={dismiss} onTouchMove={dismiss}>{children}</View></Context.Provider>;
+  return <Context.Provider value={value}><View style={s.root} onTouchStart={dismiss}>{children}</View></Context.Provider>;
 }
 
 export function useFirstTimeHintsBlocked(blocked: boolean) {

@@ -1,3 +1,4 @@
+import { SeenEye } from '../SeenEye';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, DeviceEventEmitter, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -62,7 +63,7 @@ export function GrowShareSheet({ profile, url, gift, onClose }: { profile: Unifi
       DeviceEventEmitter.emit('stories:changed'); setStory(false); setNotice('Shared to your story');
     } finally { if (uri) releaseCapture(uri); }
   });
-  const chatCard = () => <View style={s.preview}><LinearGradient colors={['#213149', '#101722']} style={s.previewMedia}><View style={s.previewRing}><Avatar size={68} user={profile} /></View></LinearGradient><View style={s.previewCopy}><Text style={s.previewTitle}>{preview.title}</Text><Text style={s.previewSubtitle}>{preview.description}</Text><View style={s.domainLine}><Feather name="eye" size={11} color="#7D8490" /><Text style={s.domain}>{domain}</Text></View></View></View>;
+  const chatCard = () => <View style={s.preview}><LinearGradient colors={['#213149', '#101722']} style={s.previewMedia}><View style={s.previewRing}><Avatar size={68} user={profile} /></View></LinearGradient><View style={s.previewCopy}><Text style={s.previewTitle}>{preview.title}</Text><Text style={s.previewSubtitle}>{preview.description}</Text><View style={s.domainLine}><SeenEye size={11} color="#7D8490" /><Text style={s.domain}>{domain}</Text></View></View></View>;
   const shortcut = (label: string, icon: keyof typeof Feather.glyphMap | 'whatsapp', action: () => void) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} disabled={Boolean(pending)} onPress={action} style={s.shortcut}><View style={s.shortcutCircle}>{icon === 'whatsapp' ? <Ionicons name="logo-whatsapp" size={20} color="#A8AEB7" /> : <Feather name={icon} size={19} color="#A8AEB7" />}</View><Text style={s.shortcutLabel}>{label}</Text></Pressable>;
   return <Modal transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={close}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.layer}>
     <Pressable accessibilityRole="button" accessibilityLabel="Close share sheet" disabled={Boolean(pending)} onPress={close} style={s.scrim} />

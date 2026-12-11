@@ -1,3 +1,4 @@
+import { SeenEye } from './SeenEye';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -32,7 +33,7 @@ export function UniversalReportSheet({ visible, title, onSubmit, onClose }: { vi
       <Pressable accessibilityLabel={title} accessibilityRole="menu" onPress={() => undefined} style={[s.sheet, submitted && s.successSheet, { paddingBottom: Math.max(insets.bottom, 18) }]}>
         <View style={s.handle} />
         {submitted ? <View style={s.success}>
-          <Ionicons color="rgba(156,203,255,.62)" name="eye" size={38} />
+          <SeenEye color="rgba(156,203,255,.62)" size={38} />
           <Text style={s.successTitle}>Thank you</Text>
           <Text style={s.successCopy}>Our team will review this shortly.</Text>
           <Pressable accessibilityRole="button" onPress={close} style={s.done}><Text style={s.doneText}>Done</Text></Pressable>

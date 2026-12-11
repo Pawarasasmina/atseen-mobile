@@ -2,9 +2,12 @@
 // AppState are adapted to DOM nodes. Uses the workspace's existing web tooling.
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { build } = require('../../frontend/node_modules/esbuild');
-const { chromium } = require('../../frontend/node_modules/@playwright/test');
-const webRoot = path.resolve(__dirname, '../../frontend');
+const fs = require('node:fs');
+const webRoot = [path.resolve(__dirname, '../..'), path.resolve(__dirname, '../../frontend')]
+  .find(root => fs.existsSync(path.join(root, 'node_modules/@playwright/test')));
+if (!webRoot) throw new Error('Install the web test dependencies before running this check.');
+const { build } = require(require.resolve('esbuild', { paths: [webRoot] }));
+const { chromium } = require(require.resolve('@playwright/test', { paths: [webRoot] }));
 
 (async () => {
   const nativeShim = `

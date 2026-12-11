@@ -1,4 +1,8 @@
 export type User = {
+  following?: boolean;
+  isSelf?: boolean;
+  bio?: string;
+  tagline?: string;
   onboarding?: { status?: string; currentStep?: string }; 
   twoFactorEnabled?: boolean;
   signalOccurredAt?: string | null;

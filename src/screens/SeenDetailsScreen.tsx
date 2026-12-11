@@ -1,4 +1,5 @@
 import { PublicProfileScreen } from './PublicProfileScreen';
+import { SeenEye } from '../components/SeenEye';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -64,7 +65,7 @@ function DetailSkeleton() {
 function CoverImage({ seen, style }: { seen: Seen | null; style: object }) {
   const cover = mediaUrl(seen?.coverMedia || seen?.introMedia);
   if (cover) return <Image resizeMode="cover" source={{ uri: cover }} style={style} />;
-  return <LinearGradient colors={['#263344', '#121820', '#090C10']} style={[style, styles.coverFallback]}><Ionicons color={colors.blue} name="eye-outline" size={28} /></LinearGradient>;
+  return <LinearGradient colors={['#263344', '#121820', '#090C10']} style={[style, styles.coverFallback]}><SeenEye color={colors.blue} size={28} /></LinearGradient>;
 }
 
 function ChapterPreview({ chapters, onOpen }: { chapters: SeenChapter[]; onOpen: (index: number) => void }) {
@@ -95,7 +96,7 @@ function EngagementBar({ accessToken, engagement, id, onComment, onReact, onRun,
     <Pressable disabled={Boolean(pending)} onPress={onReact} style={styles.engagementItem}><Text style={[styles.reactionIcons, engagement.viewerReaction && styles.activeText]}>{reactionIconsFor(engagement)}</Text><Text style={[styles.stat, engagement.viewerReaction && styles.activeText]}>{compact(engagement.reactionCount)}</Text></Pressable>
     <Pressable onPress={onComment} style={styles.engagementItem}><Ionicons name="chatbubble-outline" color={colors.faint} size={18} /><Text style={styles.stat}>{compact(engagement.commentCount)}</Text></Pressable>
     <Pressable disabled={Boolean(pending)} onPress={() => onRun('share', () => api.toggleSeenShare(id, Boolean(engagement.viewerShared), accessToken))} style={styles.engagementItem}><Ionicons name="repeat" color={engagement.viewerShared ? colors.blue : colors.faint} size={18} /><Text style={[styles.stat, engagement.viewerShared && styles.activeText]}>{compact(engagement.shareCount)}</Text></Pressable>
-    <View style={styles.engagementItem}><Ionicons name="eye-outline" color={colors.faint} size={18} /><Text style={styles.stat}>{compact(engagement.viewCount)}</Text></View>
+    <View style={styles.engagementItem}><SeenEye color={colors.faint} size={18} /><Text style={styles.stat}>{compact(engagement.viewCount)}</Text></View>
     <View style={styles.spacer} />
     <Pressable disabled={Boolean(pending)} onPress={() => onRun('save', () => api.toggleSeenSave(id, accessToken))}>{pending === 'save' ? <ActivityIndicator color={colors.blue} size="small" /> : <Ionicons name={engagement.viewerSaved ? 'bookmark' : 'bookmark-outline'} color={engagement.viewerSaved ? colors.blue : colors.muted} size={21} />}</Pressable>
     <Pressable accessibilityLabel="Share this Seen" onPress={onShare}><Ionicons name="paper-plane-outline" color={colors.muted} size={21} /></Pressable>

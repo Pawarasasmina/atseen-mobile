@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import Svg, { Circle, Ellipse, Path, Rect } from 'react-native-svg';
 import { colors } from '../theme';
+import { SeenEye } from './SeenEye';
 import type { CreateTarget } from '../types';
 
 const items = [
@@ -13,8 +14,9 @@ const items = [
 ] as const;
 
 function CreateIcon({ kind }: { kind: CreateTarget }) {
+  if (kind === 'seen') return <SeenEye size={22} color="#EDEFF3" />;
   return <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={kind === 'world' ? colors.muted : '#EDEFF3'} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
-    {kind === 'story' ? <><Circle cx={12} cy={12} r={8.5} strokeDasharray="4 3" /><Circle cx={12} cy={12} r={3.6} /></> : kind === 'seen' ? <><Path d="M2 12C5.3 7.8 18.7 7.8 22 12 18.7 16.2 5.3 16.2 2 12z" /><Circle cx={12} cy={12} r={2.4} /></> : kind === 'world' ? <><Circle cx={12} cy={12} r={5.5} /><Ellipse cx={12} cy={12} rx={10} ry={3.6} rotation={-18} origin="12, 12" /></> : <><Rect x={3.5} y={4.5} width={17} height={12} rx={3} /><Path d="M9 20.5h6" /></>}
+    {kind === 'story' ? <><Circle cx={12} cy={12} r={8.5} strokeDasharray="4 3" /><Circle cx={12} cy={12} r={3.6} /></> : kind === 'world' ? <><Circle cx={12} cy={12} r={5.5} /><Ellipse cx={12} cy={12} rx={10} ry={3.6} rotation={-18} origin="12, 12" /></> : <><Rect x={3.5} y={4.5} width={17} height={12} rx={3} /><Path d="M9 20.5h6" /></>}
   </Svg>;
 }
 

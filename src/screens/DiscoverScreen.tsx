@@ -1,7 +1,8 @@
+import { SeenEye } from '../components/SeenEye';
 import { useScreenActive } from '../components/RetainedTabs';
 import { useSeenRecommendationTracking } from '../components/useSeenRecommendationTracking';
 import { WorldViewerScreen } from './WorldViewerScreen';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Image, Linking, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -22,7 +23,7 @@ import type { Conversation, DiscoverData, DiscoverPerson, MainTab, Session } fro
 function WorldMark() {
   return <Svg width={14} height={14} viewBox="0 0 24 24" accessibilityLabel="Has a World"><Circle cx={12} cy={12} r={4.5} stroke={colors.blue} strokeWidth={1.9} fill="none" /><Ellipse cx={12} cy={12} rx={10} ry={3.6} rotation={-18} origin="12,12" stroke={colors.blue} strokeWidth={1.9} fill="none" /></Svg>;
 }
-function PortraitCard({ person, active, accessToken, onOpen, onActions }: { person: DiscoverPerson; active: boolean; accessToken: string; onOpen: () => void; onActions: () => void }) {
+const PortraitCard = memo(function PortraitCard({ person, active, accessToken, onOpen, onActions }: { person: DiscoverPerson; active: boolean; accessToken: string; onOpen: (person: DiscoverPerson) => void; onActions: (person: DiscoverPerson) => void }) {
   useSeenRecommendationTracking({ id: discoverId(person), creator: { id: discoverId(person) }, category: person.category || person.creator?.category, recommendationBatchId: person.recommendationBatchId }, active, accessToken, 'profile');
   const [failed, setFailed] = useState(0);
   const images = discoverImages(person), image = images[failed], imageKey = images.join('|');
@@ -31,23 +32,26 @@ function PortraitCard({ person, active, accessToken, onOpen, onActions }: { pers
   const members = world?.peopleCount ?? world?.memberCount ?? person.worldMembers ?? person.rankSignals?.worldMembers;
   const place = person.city || person.creator?.location?.city || person.location?.split(',')[0];
   const longPress = useRef(false);
-  return <Pressable accessibilityRole="button" accessibilityLabel={`Open ${discoverName(person)}'s Discover story`} onPressIn={() => { longPress.current = false; }} onPress={() => { if (!longPress.current) onOpen(); }} onLongPress={() => { longPress.current = true; onActions(); }} delayLongPress={450} style={({ pressed }) => [s.card, pressed && { opacity: .8, transform: [{ scale: .98 }] }]}>
+  return <Pressable accessibilityRole="button" accessibilityLabel={`Open ${discoverName(person)}'s Discover story`} onPressIn={() => { longPress.current = false; }} onPress={() => { if (!longPress.current) onOpen(person); }} onLongPress={() => { longPress.current = true; onActions(person); }} delayLongPress={450} style={({ pressed }) => [s.card, pressed && { opacity: .8, transform: [{ scale: .98 }] }]}>
     {image ? <Image source={{ uri: resolveMediaUrl(image) }} onError={() => setFailed(index => index + 1)} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <View style={s.portraitFallback}><Text style={s.initial}>{discoverName(person)[0]}</Text></View>}
     <LinearGradient locations={[0, .4, 1]} colors={['transparent', 'transparent', 'rgba(6,8,11,.94)']} style={StyleSheet.absoluteFill} />
     {discoverLive(person) ? <View accessibilityLabel="At seen" style={s.liveDot} /> : null}
     <View style={s.cardCopy}><View style={s.identity}><Text numberOfLines={1} style={s.cardName}>{username ? <><Text style={s.at}>@</Text>{username}</> : discoverName(person)}</Text>{world ? <WorldMark /> : null}</View>
       <Text numberOfLines={1} style={s.meta}>{[person.category || person.creator?.category, place].filter(Boolean).join(' · ')}</Text>
       <Text numberOfLines={1} style={s.reason}>{discoverReason(person)}</Text>
-      {seen?.title ? <View style={s.doing}><Feather name="eye" color={colors.muted} size={10} /><Text numberOfLines={1} style={s.doingText}>{seen.title}</Text></View> : world ? <Text numberOfLines={1} style={[s.doingText, { marginTop: 4 }]}>World{members != null ? ` · ${members.toLocaleString()} members` : ''}</Text> : null}
+      {seen?.title ? <View style={s.doing}><SeenEye color={colors.muted} size={10} /><Text numberOfLines={1} style={s.doingText}>{seen.title}</Text></View> : world ? <Text numberOfLines={1} style={[s.doingText, { marginTop: 4 }]}>World{members != null ? ` · ${members.toLocaleString()} members` : ''}</Text> : null}
     </View>
   </Pressable>;
-}
+});
 const emptyData: DiscoverData = { recommendations: [], following: [] };
 const noop = () => {};
 export function DiscoverScreen({ session, onNavigate }: { session: Session; onNavigate: (key: MainTab) => void }) {
   const screenActive = useScreenActive();
   const [visibleIds, setVisibleIds] = useState<string[]>([]);
-  const onVisible = useRef(({ viewableItems }: { viewableItems: { item: DiscoverPerson | null }[] }) => setVisibleIds(viewableItems.flatMap(({ item }) => item ? [discoverId(item)] : []))).current;
+  const onVisible = useRef(({ viewableItems }: { viewableItems: { item: DiscoverPerson | null }[] }) => {
+    const next = viewableItems.flatMap(({ item }) => item ? [discoverId(item)] : []);
+    setVisibleIds(old => old.length === next.length && old.every((id, index) => id === next[index]) ? old : next);
+  }).current;
   const viewability = useRef({ itemVisiblePercentThreshold: 50 }).current;
   const [viewWorldId, setViewWorldId] = useState('');
   const [data, setData] = useState<DiscoverData>(emptyData), [filter, setFilter] = useState('for_you'), [topic, setTopic] = useState('');
@@ -80,6 +84,11 @@ export function DiscoverScreen({ session, onNavigate }: { session: Session; onNa
   };
   const viewerId = String(session.user.id || session.user._id || '');
   const recommendations = useMemo(() => uniqueDiscoverPeople(data.recommendations || []).filter(person => discoverId(person) !== viewerId && !discoverFollowing(person)), [data.recommendations, viewerId]);
+  const openRecommendation = useCallback((person: DiscoverPerson) => {
+    const index = recommendations.findIndex(item => discoverId(item) === discoverId(person));
+    if (index >= 0) { setStoryIndex(index); setStoryPeople(recommendations); }
+  }, [recommendations]);
+  const showPersonActions = useCallback((person: DiscoverPerson) => { setPreview(false); setActions(person); }, []);
   const following = uniqueDiscoverPeople((data.following || []).filter(person => discoverId(person) !== viewerId && person.following !== false && person.isFollowing !== false));
   const followedIds = new Set(following.map(discoverId));
   const suggestions = uniqueDiscoverPeople([...(data.following || []).filter(person => person.following === false || person.isFollowing === false), ...recommendations]).filter(person => !followedIds.has(discoverId(person)) && !discoverFollowing(person)).slice(0, 10);
@@ -119,8 +128,8 @@ export function DiscoverScreen({ session, onNavigate }: { session: Session; onNa
     })}</ScrollView></>;
   const items: (DiscoverPerson | null)[] = [...recommendations];
   if (items.length > 1 && items.length % 2 && !data.pagination?.hasMore) items.push(null);
-  return <SafeAreaView style={s.safe}><View style={s.screen}><FlatList ref={list} onViewableItemsChanged={onVisible} viewabilityConfig={viewability} data={items} numColumns={2} columnWrapperStyle={s.columns} contentContainerStyle={s.list} keyExtractor={item => item ? discoverId(item) : 'invite'} ListHeaderComponent={header} onEndReached={() => { if (!error) void loadMore(); }} onEndReachedThreshold={.5} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={colors.blue} />} renderItem={({ item, index }) => item ? <PortraitCard active={screenActive && !search && !actions && !storyPeople && !conversation && visibleIds.includes(discoverId(item))} accessToken={session.accessToken} person={item} onOpen={() => openStories(recommendations, index)} onActions={() => { setPreview(false); setActions(item); }} /> : <Pressable accessibilityRole="button" onPress={invite} style={[s.card, s.invite]}><View style={s.invitePlus}><Feather name="plus" size={22} color={colors.blue} /></View><Text style={s.inviteTitle}>Invite a friend</Text><Text style={s.inviteText}>Discover grows with real{'\n'}people you know</Text></Pressable>}
-    ListEmptyComponent={<View style={s.empty}>{loading ? <ActivityIndicator color={colors.blue} /> : <><Feather name="eye" size={32} color={colors.blue} /><Text style={s.emptyTitle}>{error ? 'We could not load Discover' : 'No recommendations yet'}</Text><Text style={s.emptyCopy}>{error || 'You’re caught up for now. Refresh suggestions or search for people.'}</Text><Pressable onPress={() => void load(true)}><Text style={s.link}>Refresh suggestions</Text></Pressable><Pressable onPress={() => setSearch(true)}><Text style={s.link}>Search people</Text></Pressable></>}</View>}
+  return <SafeAreaView style={s.safe}><View style={s.screen}><FlatList initialNumToRender={8} maxToRenderPerBatch={4} windowSize={7} ref={list} onViewableItemsChanged={onVisible} viewabilityConfig={viewability} data={items} numColumns={2} columnWrapperStyle={s.columns} contentContainerStyle={s.list} keyExtractor={item => item ? discoverId(item) : 'invite'} ListHeaderComponent={header} onEndReached={() => { if (!error) void loadMore(); }} onEndReachedThreshold={.5} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={colors.blue} />} renderItem={({ item, index }) => item ? <PortraitCard active={screenActive && !search && !actions && !storyPeople && !conversation && visibleIds.includes(discoverId(item))} accessToken={session.accessToken} person={item} onOpen={openRecommendation} onActions={showPersonActions} /> : <Pressable accessibilityRole="button" onPress={invite} style={[s.card, s.invite]}><View style={s.invitePlus}><Feather name="plus" size={22} color={colors.blue} /></View><Text style={s.inviteTitle}>Invite a friend</Text><Text style={s.inviteText}>Discover grows with real{'\n'}people you know</Text></Pressable>}
+    ListEmptyComponent={<View style={s.empty}>{loading ? <ActivityIndicator color={colors.blue} /> : <><SeenEye size={32} color={colors.blue} /><Text style={s.emptyTitle}>{error ? 'We could not load Discover' : 'No recommendations yet'}</Text><Text style={s.emptyCopy}>{error || 'You’re caught up for now. Refresh suggestions or search for people.'}</Text><Pressable onPress={() => void load(true)}><Text style={s.link}>Refresh suggestions</Text></Pressable><Pressable onPress={() => setSearch(true)}><Text style={s.link}>Search people</Text></Pressable></>}</View>}
     ListFooterComponent={more ? <ActivityIndicator color={colors.blue} style={s.footer} /> : error && items.length ? <View style={s.footer}><Text style={s.emptyCopy}>{error}</Text><Pressable onPress={() => data.pagination?.hasMore ? void loadMore() : void load(true)}><Text style={s.link}>Try again</Text></Pressable></View> : undefined} />
     <BottomNav compactProfile active="discover" avatar={session.user.avatar} name={session.user.name || session.user.username} onSelect={tab => { if (tab === 'discover') { list.current?.scrollToOffset({ offset: 0, animated: true }); void load(true); } else onNavigate(tab); }} />
     {actions ? <ProfileSheet title={`@${discoverUsername(actions) || discoverName(actions)}`} onClose={() => { if (!busy) setActions(null); }}>{busy ? <ActivityIndicator color={colors.blue} /> : null}{preview ? <><Text style={s.previewCopy}>{actions.preview?.happeningNow || actions.preview?.quote || discoverReason(actions)}</Text><SheetRow title="Open profile" onPress={() => { openProfile(actions); setActions(null); }} /></> : <><SheetRow disabled={busy || !discoverUsername(actions)} title={discoverFollowing(actions) ? 'Unfollow' : 'Follow'} onPress={() => void runAction('follow')} /><SheetRow disabled={busy} title="Message" onPress={() => { openChat(actions); setActions(null); }} />{actions.world || actions.featuredOffer ? <SheetRow title="View World" onPress={() => { const world = actions.world || actions.featuredOffer; void openWeb(world?.route || `/world/${encodeURIComponent(world?.id || '')}`); setActions(null); }} /> : null}<SheetRow title="Preview" onPress={() => setPreview(true)} /></>}<SheetRow disabled={busy} title="Not interested" onPress={() => void runAction('hide')} /></ProfileSheet> : null}

@@ -1,6 +1,6 @@
+import { SeenEye } from '../SeenEye';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop, Text as SvgText } from 'react-native-svg';
-import { Feather } from '@expo/vector-icons';
 import type { MemberTicketData } from '../../utils/memberTicket';
 import { WEB_BASE_URL } from '../../services/api';
 
@@ -13,7 +13,7 @@ export function TicketChatCard({ ticket, title = `I’m ${ticket.label} on @seen
       <SvgText x={58} y={53} fill="rgba(255,255,255,.5)" fontSize={10} fontWeight="700">MEMBER</SvgText><SvgText x={56} y={112} fill="url(#ticket-chat-ink)" fontSize={44} fontWeight="800" letterSpacing={-1}>{ticket.label}</SvgText>
       {ticket.date ? <SvgText x={58} y={143} fill="rgba(255,255,255,.6)" fontSize={10}>{ticket.date}</SvgText> : null}
     </Svg>
-    <View style={s.copy}><Text style={s.title}>{title}</Text><Text style={s.detail}>{previewText}</Text><View style={s.domain}><Feather name="eye" size={11} color="rgba(255,255,255,.4)" /><Text style={s.domainText}>{domain}</Text></View></View>
+    <View style={s.copy}><Text style={s.title}>{title}</Text><Text style={s.detail}>{previewText}</Text><View style={s.domain}><SeenEye size={11} color="rgba(255,255,255,.4)" /><Text style={s.domainText}>{domain}</Text></View></View>
   </View>;
 }
 const s = StyleSheet.create({ card: { maxWidth: '100%', borderRadius: 20, borderBottomRightRadius: 7, overflow: 'hidden', backgroundColor: '#1B2331' }, copy: { paddingVertical: 12, paddingHorizontal: 13 }, title: { color: '#FFF', fontSize: 13.5, fontWeight: '800', lineHeight: 19 }, detail: { color: 'rgba(255,255,255,.62)', fontSize: 11.5, lineHeight: 17, marginTop: 4 }, domain: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 8 }, domainText: { color: 'rgba(255,255,255,.4)', fontSize: 10 } });

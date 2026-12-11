@@ -1,3 +1,4 @@
+import { SeenEye } from './SeenEye';
 import { useSeenRecommendationTracking } from './useSeenRecommendationTracking';
 import { HintAnchor } from './FirstTimeHints';
 import { useScreenActive } from './RetainedTabs';
@@ -136,7 +137,7 @@ function SeenCardBody({ accessToken = '', item, viewerId, active = true, onEngag
     <HintAnchor id="swipe" enabled={active && Boolean(item.chapters?.length)} style={s.creator}>
       <Pressable accessibilityRole="button" accessibilityLabel={`Open ${userName(item.creator)} profile`} disabled={!onProfile || !item.creator} onPress={() => item.creator && onProfile?.(item.creator)} style={s.creatorLink}>{item.creator?.avatar ? <Image source={{ uri: resolveMediaUrl(item.creator.avatar) }} style={s.avatar} /> : <View style={[s.avatar, s.avatarFallback]}><Text style={s.initial}>{userName(item.creator)[0]}</Text></View>}
       <View style={s.creatorCopy}><View style={s.nameRow}><Text numberOfLines={1} style={s.name}>{userName(item.creator)}</Text>{own ? <Text style={s.you}>· you</Text> : null}{item.creator?.verified || item.creator?.isVerified ? <Ionicons name="checkmark-circle" color={colors.blue} size={12} /> : null}</View><Text style={s.time}>{[item.creator?.location?.split(',')[0], relativeTime(item.publishedAt)].filter(Boolean).join(' · ')}</Text></View>
-      </Pressable><View accessibilityLabel={`${compact(engagement.viewCount)} views`} style={s.views}><Ionicons name="eye-outline" color={colors.faint} size={12} /><Text style={s.viewCount}>{compact(engagement.viewCount)}</Text></View>
+      </Pressable><View accessibilityLabel={`${compact(engagement.viewCount)} views`} style={s.views}><SeenEye color={colors.faint} size={12} /><Text style={s.viewCount}>{compact(engagement.viewCount)}</Text></View>
       <Pressable accessibilityLabel="Seen options" disabled={!item.creator?.id && !item.creator?._id && item.access !== 'OWNER'} hitSlop={10} onPress={() => setMenuOpen(true)}><Ionicons name="ellipsis-horizontal" color={colors.muted} size={19} /></Pressable>
     </HintAnchor>
     {width > 0 ? <View style={s.carousel}

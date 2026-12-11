@@ -1,11 +1,12 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { Avatar } from './Avatar';
+import { SeenEye } from './SeenEye';
 import { colors } from '../theme';
 import type { MainTab } from '../types';
 
 const items = [
-  { key: 'seen', label: 'Seen', icon: 'eye-outline', thin: 'eye' },
+  { key: 'seen', label: 'Seen', icon: null, thin: null },
   { key: 'discover', label: 'Discover', icon: null, thin: null },
   { key: 'wall', label: 'Wall', icon: 'easel-outline', thin: 'monitor' },
   { key: 'messages', label: 'Messages', icon: 'chatbubble-outline', thin: 'message-circle' },
@@ -20,7 +21,8 @@ export function BottomNav({ active, avatar, name, onSelect, compactProfile = fal
     const color = selected ? colors.blue : colors.faint;
     return <Pressable accessibilityLabel={item.label} accessibilityRole="button" accessibilityState={{ selected }} hitSlop={4} key={item.key} onPress={() => onSelect(item.key)} style={styles.item}>
       {item.key === 'profile' ? <View style={[styles.avatarShell, selected && styles.avatarActive, compactProfile && styles.compactAvatar]}><Avatar size={compactProfile ? 23 : 26} user={{ avatar, name }} /></View>
-        : compactProfile && item.thin ? <Feather name={item.thin} size={item.key === 'seen' ? 21 : 20} color={color} />
+        : item.key === 'seen' ? <SeenEye size={23} color={color} variant="outline" />
+        : compactProfile && item.thin ? <Feather name={item.thin} size={20} color={color} />
           : item.icon ? <Ionicons name={selected ? item.icon.replace('-outline', '') as keyof typeof Ionicons.glyphMap : item.icon} size={24} color={color} /> : <DiscoverIcon color={color} compact={compactProfile} />}
       {!compactProfile ? <View style={[styles.dot, selected && styles.dotActive]} /> : null}
     </Pressable>;

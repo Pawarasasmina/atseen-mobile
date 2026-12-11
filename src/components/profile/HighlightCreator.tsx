@@ -1,31 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { VideoView, useVideoPlayer } from 'expo-video';
 import { Feather } from '@expo/vector-icons';
-import { api, resolveMediaUrl } from '../../services/api';
+import { api } from '../../services/api';
 import type { DiscoverStory } from '../../types';
 import type { ProfileHighlight } from '../../services/publicProfileTypes';
 import { colors } from '../../theme';
 import { HIGHLIGHT_NAME_LIMIT, HIGHLIGHT_STORY_LIMIT, highlightAge, highlightCoverId, highlightPayload, toggleHighlightStory } from '../../utils/highlightCreation';
 import { ProfileImage } from './ProfilePrimitives';
 
-function VideoCover({ uri }: { uri: string }) {
-  const [failed, setFailed] = useState(false);
-  const player = useVideoPlayer(resolveMediaUrl(uri), video => { video.muted = true; video.currentTime = 1; });
-  useEffect(() => {
-    const listener = player.addListener('statusChange', ({ status }) => { if (status === 'error') setFailed(true); });
-    return () => listener.remove();
-  }, [player]);
-  return failed ? <View style={s.fallback}><Feather name="video" color={colors.faint} size={22} /></View> : <View pointerEvents="none" style={StyleSheet.absoluteFill}><VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} /></View>;
-}
-
 export function HighlightStoryCover({ story }: { story?: DiscoverStory }) {
   if (!story) return <ProfileImage style={StyleSheet.absoluteFill} />;
   if (story.mediaType === 'text') return <View style={s.textCover}><Text numberOfLines={5} style={s.textStory}>{story.caption}</Text></View>;
   const uri = story.mediaUrl || story.image || '';
   const video = /video/i.test(story.mediaType || '') || /\.(mp4|mov|webm)(\?|$)/i.test(uri);
-  if (video && (!story.thumbnailUrl || story.thumbnailUrl === uri)) return <VideoCover uri={uri} />;
+  if (video && (!story.thumbnailUrl || story.thumbnailUrl === uri)) return <View style={s.fallback}><Feather name="video" color={colors.faint} size={22} /></View>;
   return <ProfileImage uri={story.thumbnailUrl || uri} style={StyleSheet.absoluteFill} />;
 }
 

@@ -1,3 +1,4 @@
+import { SeenEye } from '../components/SeenEye';
 import { COIN_IMAGE } from '../components/CoinIcon';
 import { LinearGradient } from 'expo-linear-gradient';
 import { OfficialSeenScreen } from './OfficialSeenScreen';
@@ -38,7 +39,7 @@ function SearchCover({ hit, active = false }: { hit: SearchHit; active?: boolean
   const uri = resolveMediaUrl(seenMediaSource(hit.coverMedia || undefined) || hit.image || '');
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [uri]);
-  if (!uri || failed) return <Feather name="eye" size={24} color={colors.blue} />;
+  if (!uri || failed) return <SeenEye size={24} color={colors.blue} />;
   if (isSeenVideo(hit.coverMedia || undefined)) return <SearchVideoCover uri={uri} active={active} />;
   return <Image source={{ uri }} style={StyleSheet.absoluteFill} onError={() => setFailed(true)} />;
 }
@@ -191,7 +192,7 @@ export function SearchScreen({ session, onClose, returnLabel = 'Discover' }: { s
 
 
 
-        {!totalItems ? <View style={s.notice}><Feather name="eye" size={34} color={colors.faint} /><Text style={s.emptyTitle}>No results for “{query}”</Text><Text style={s.muted}>Try a different name or category.</Text>{type !== 'all' ? <Pressable onPress={() => setType('all')}><Text style={s.link}>Search all</Text></Pressable> : null}</View> : null}
+        {!totalItems ? <View style={s.notice}><SeenEye size={34} color={colors.faint} /><Text style={s.emptyTitle}>No results for “{query}”</Text><Text style={s.muted}>Try a different name or category.</Text>{type !== 'all' ? <Pressable onPress={() => setType('all')}><Text style={s.link}>Search all</Text></Pressable> : null}</View> : null}
       </>}
       {moreError ? <Text style={s.muted}>{moreError}</Text> : null}{results?.nextCursor && !loading ? <Pressable disabled={more} style={s.notice} onPress={() => void loadMore()}>{more ? <ActivityIndicator color={colors.blue} /> : <Text style={s.link}>{moreError ? 'Try again' : 'Load more'}</Text>}</Pressable> : null}
     </View></ScrollView>

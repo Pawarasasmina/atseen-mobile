@@ -6,9 +6,11 @@ import { memberTicketData } from './src/utils/memberTicket';
 import type { OnboardingState } from './src/services/onboardingTypes';
 import { StoryComposer } from './src/components/StoryComposer';
 import { RetainedTabs } from './src/components/RetainedTabs';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { isRunningInExpoGo } from 'expo';
+import { AppLaunchScreen } from './src/components/AppLaunchScreen';
 import { monitorScreen } from './src/services/monitoring';
-import { ActivityIndicator, Alert, BackHandler, DeviceEventEmitter, Linking, StyleSheet, View } from 'react-native';
+import { Alert, BackHandler, DeviceEventEmitter, Linking } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationBar } from 'expo-navigation-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -41,6 +43,8 @@ const createRoutes: Record<Exclude<CreateTarget, 'note'>, string> = {
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [restoring, setRestoring] = useState(true);
+  const [previewingLaunch, setPreviewingLaunch] = useState(isRunningInExpoGo);
+  const finishLaunchPreview = useCallback(() => setPreviewingLaunch(false), []);
   const [authScreen, setAuthScreen] = useState<'welcome' | 'interests' | 'login' | 'register'>('welcome');
   const [draftInterests, setDraftInterests] = useState<string[]>([]);
   const [welcomeTicket, setWelcomeTicket] = useState<OnboardingState | null>(null);
@@ -157,8 +161,8 @@ export default function App() {
     }
   };
 
-  if (restoring) {
-    return <View style={styles.loading}><ActivityIndicator color="#9CCBFF" /></View>;
+  if (restoring || previewingLaunch) {
+    return <AppLaunchScreen onPreviewFinished={previewingLaunch ? finishLaunchPreview : undefined} />;
   }
 
   return (
@@ -182,7 +186,3 @@ export default function App() {
     </SafeAreaProvider>
   );
 }
-
-const styles = StyleSheet.create({
-  loading: { flex: 1, backgroundColor: '#0A0C0F', alignItems: 'center', justifyContent: 'center' },
-});
