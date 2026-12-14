@@ -14,7 +14,8 @@
         "EXPO_PUBLIC_API_BASE_URL": "https://onlyme-backend-3uoh.onrender.com/api",
         "EXPO_PUBLIC_WEB_BASE_URL": "https://atseen-frontend.vercel.app",
         "EXPO_PUBLIC_WEB_URL": "https://atseen-frontend.vercel.app",
-        "EXPO_PUBLIC_API_REQUEST_ORIGIN": "https://atseen-frontend.vercel.app"
+        "EXPO_PUBLIC_API_REQUEST_ORIGIN": "https://atseen-frontend.vercel.app",
+        "EXPO_PUBLIC_APP_RELEASE": "1.1.0"
       }
     }
   }

@@ -1,4 +1,4 @@
-export type WallPlace = { id?: string; name: string; label: string; subtitle?: string; kind?: string; latitude?: number; longitude?: number; code?: string };
+export type WallPlace = { id?: string; name: string; label: string; subtitle?: string; kind?: string; latitude?: number; longitude?: number; code?: string; wallAreaToken?: string; mapCenter?: { latitude: number; longitude: number } };
 export const worldwide: WallPlace = { id: 'world', name: 'Worldwide', label: '', subtitle: 'Everything, everywhere', kind: 'world', latitude: 25, longitude: 20 };
 export const popularWallPlaces: WallPlace[] = [
   ['Downtown Dubai', 'Dubai, UAE', 25.1972, 55.2744, 'area'], ['JBR', 'Dubai, UAE', 25.0781, 55.1336, 'area'],
@@ -12,7 +12,7 @@ export function wallPlaceForValue(value: string): WallPlace {
 }
 export function wallMapTiles(place: WallPlace, width: number, height = 168) {
   if (!Number.isFinite(place.latitude) || !Number.isFinite(place.longitude) || width <= 0) return [];
-  const zoom = place.kind === 'world' ? 2 : place.kind === 'country' ? 4 : place.kind === 'city' ? 11 : 13;
+  const zoom = place.kind === 'world' || place.kind === 'country' ? 4 : place.kind === 'city' ? 11 : 13;
   const n = 2 ** zoom;
   const lat = Math.max(-85.0511, Math.min(85.0511, place.latitude!)) * Math.PI / 180;
   const px = ((place.longitude! + 180) / 360) * n * 256;

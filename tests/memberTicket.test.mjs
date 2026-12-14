@@ -52,3 +52,10 @@ test('mobile ticket sending delegates authoritative ticket data to the existing 
     assert.ok(calls.every(call => call.options.headers.Authorization === 'Bearer owner-token' && call.options.credentials === 'include'));
   } finally { globalThis.fetch = original; setAccessTokenProvider(null); }
 });
+
+test('edited ticket link frame follows position and scale within letterboxed story media', () => {
+  const frame = ticketStoryFrame(400, 800, 9 / 16, { x: 60, y: 40, scale: 1.5, frameWidth: 248 / 360, frameHeight: 397 / 640 });
+  assert.ok(Math.abs(frame.left + frame.width / 2 - 240) < .001);
+  assert.ok(Math.abs(frame.top + frame.height / 2 - (400 / (9 / 16) * .4 + (800 - 400 / (9 / 16)) / 2)) < .001);
+  assert.ok(Math.abs(frame.width - 400 * 248 / 360 * 1.5) < .001);
+});

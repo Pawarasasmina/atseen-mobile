@@ -14,6 +14,9 @@ test('profile Wall freshness actions use backend permissions and preserve post u
   const source = fs.readFileSync(path.join(__dirname, '../src/components/wall/WallPostCard.tsx'), 'utf8');
   const compiled = ts.transpileModule(source, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   new Function('require', 'exports', compiled)(id => {
+    if (id === '../DeferredMount') return { DeferredMount: ({ open, children }) => open ? children : null };
+    if (id === '../SeenEye') return { SeenEye: 'Icon' };
+    if (id === '../useSeenRecommendationTracking') return { useSeenRecommendationTracking: () => undefined };
     if (id === 'react-native') return { ...Object.fromEntries(['Modal', 'Pressable', 'ScrollView', 'Text', 'View'].map(name => [name, name])), Modal: ({ visible = true, children }) => visible ? React.createElement('Modal', {}, children) : null, Alert: { alert() { throw new Error('Unexpected action failure'); } } };
     if (id === '../../services/api') return { api };
     if (id === '../../utils/format') return { compact: String, relativeTime: () => '15d', userName: user => user?.name || 'You' };

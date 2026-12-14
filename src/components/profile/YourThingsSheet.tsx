@@ -41,7 +41,6 @@ export function YourThingsSheet({ onClose, onSettings, onArchive, onWallet, onOp
     <View style={s.header}>{view !== 'menu' && view !== 'library' ? <Pressable accessibilityRole="button" accessibilityLabel="Back to Your things" disabled={busy} onPress={() => change(view === 'thank' ? 'thanks' : 'menu')} style={s.back}><Feather name="arrow-left" size={20} color="#FFF" /></Pressable> : null}<Text accessibilityRole="header" style={s.title}>{title}</Text></View>
     {view === 'menu' ? <>
       <MenuRow title="Library" detail="What you own and your Worlds" icon="bookmark" filled onPress={() => change('library')} />
-      <MenuRow title="Saved" detail="Places, people, posts and more" icon="heart" onPress={() => void openWeb('/saved')} />
       <MenuRow title="Thanks" detail={thanksDetail} icon="heart" onPress={() => change('thanks')} />
       <MenuRow title="Archive" detail={archiveDetail} icon="archive" onPress={onArchive} />
       <MenuRow title="Wallet" detail={walletDetail} icon="dollar-sign" onPress={onWallet} />

@@ -15,6 +15,7 @@ import { ShareSheet } from './ShareSheet';
 import { SeenAudio, SeenMedia } from './SeenMedia';
 import { SeenPoll } from './SeenPoll';
 import { SeenReactionButton } from './SeenReactionPicker';
+import { SeenInsightsSheet } from './SeenInsightsSheet';
 import { SeenOptionsSheet } from './SeenOptionsSheet';
 import { UniversalReportSheet } from './UniversalReportSheet';
 import { ownsSeen } from '../utils/seenMenu';
@@ -109,6 +110,7 @@ function SeenCardBody({ accessToken = '', item, viewerId, active = true, onEngag
   const [heights, setHeights] = useState<Record<number, number>>({});
   const [engagement, setEngagement] = useState<Engagement>(item.engagement || {});
   const [sheet, setSheet] = useState<'comments' | 'reactions' | null>(null);
+  const [insightsOpen, setInsightsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false), [menuOpen, setMenuOpen] = useState(false), [contextOpen, setContextOpen] = useState(false), [reportOpen, setReportOpen] = useState(false);
   const reportAfterContextDismiss = useRef(false);
   const [pending, setPending] = useState(''), [notice, setNotice] = useState('');
@@ -169,7 +171,7 @@ function SeenCardBody({ accessToken = '', item, viewerId, active = true, onEngag
     <HintAnchor id="swipe" enabled={active && Boolean(item.chapters?.length)} style={s.creator}>
       <Pressable accessibilityRole="button" accessibilityLabel={`Open ${userName(item.creator)} profile`} disabled={!onProfile || !item.creator} onPress={() => item.creator && onProfile?.(item.creator)} style={s.creatorLink}>{item.creator?.avatar ? <Image source={{ uri: resolveMediaUrl(item.creator.avatar) }} style={s.avatar} /> : <View style={[s.avatar, s.avatarFallback]}><Text style={s.initial}>{userName(item.creator)[0]}</Text></View>}
       <View style={s.creatorCopy}><View style={s.nameRow}><Text numberOfLines={1} style={s.name}>{userName(item.creator)}</Text>{own ? <Text style={s.you}>· you</Text> : null}{item.creator?.verified || item.creator?.isVerified ? <Ionicons name="checkmark-circle" color={colors.blue} size={12} /> : null}</View><Text style={s.time}>{[item.creator?.location?.split(',')[0], relativeTime(item.publishedAt)].filter(Boolean).join(' · ')}</Text></View>
-      </Pressable><View accessibilityLabel={`${compact(engagement.viewCount)} views`} style={s.views}><SeenEye color={colors.faint} size={12} /><Text style={s.viewCount}>{compact(engagement.viewCount)}</Text></View>
+      </Pressable><Pressable accessibilityRole={own ? 'button' : undefined} accessibilityLabel={own ? 'View insights for your Seen' : `${compact(engagement.viewCount)} views`} disabled={!own} hitSlop={10} onPress={() => setInsightsOpen(true)} style={s.views}><SeenEye color={colors.faint} size={12} /><Text style={s.viewCount}>{compact(engagement.viewCount)}</Text></Pressable>
       <Pressable accessibilityLabel="Seen options" disabled={!item.creator?.id && !item.creator?._id && item.access !== 'OWNER'} hitSlop={10} onPress={() => setMenuOpen(true)}><Ionicons name="ellipsis-horizontal" color={colors.muted} size={19} /></Pressable>
     </HintAnchor>
     {width > 0 ? <View style={s.carousel}
@@ -214,6 +216,7 @@ function SeenCardBody({ accessToken = '', item, viewerId, active = true, onEngag
     </View>
     <SeenOverlay open={Boolean(sheet)}><EngagementSheet accessToken={accessToken} engagement={engagement} id={id} mode={sheet} onClose={() => setSheet(null)} onUpdate={update} /></SeenOverlay><SeenOverlay open={shareOpen}><ShareSheet accessToken={accessToken} item={item} onClose={() => setShareOpen(false)} visible={shareOpen} /></SeenOverlay>
     <SeenOverlay open={contextOpen}><SeenLongPressMenu accessToken={accessToken} engagement={engagement} item={item} own={own} visible={contextOpen} onClose={() => setContextOpen(false)} onDismiss={() => { if (reportAfterContextDismiss.current) { reportAfterContextDismiss.current = false; setReportOpen(true); } }} onEngagement={update} onHide={(creatorId) => { setContextOpen(false); DeviceEventEmitter.emit('seen:removed', { id, creatorId }); onHidden?.(id); }} onMenu={() => { setContextOpen(false); setMenuOpen(true); }} onMoreReactions={() => { setContextOpen(false); setSheet('reactions'); }} onReport={() => { reportAfterContextDismiss.current = true; setContextOpen(false); setTimeout(() => { if (reportAfterContextDismiss.current) { reportAfterContextDismiss.current = false; setReportOpen(true); } }, 240); }} onShare={() => { setContextOpen(false); setShareOpen(true); }} /></SeenOverlay>
+    <SeenOverlay open={insightsOpen}>{own ? <SeenInsightsSheet visible={insightsOpen} id={id} title={item.title || 'Untitled Seen'} accessToken={accessToken} onClose={() => setInsightsOpen(false)} /> : null}</SeenOverlay>
     <SeenOverlay open={menuOpen}><SeenOptionsSheet visible={menuOpen} item={item} own={own} accessToken={accessToken} engagement={engagement} onClose={() => setMenuOpen(false)} onShare={() => setShareOpen(true)} onEngagement={update} onChange={(next) => onPublicationChange?.(next)} onRemoved={(creatorId) => { setMenuOpen(false); DeviceEventEmitter.emit('seen:removed', { id, creatorId }); onHidden?.(id); }} /></SeenOverlay>
     <SeenOverlay open={reportOpen}><UniversalReportSheet visible={reportOpen} title="Report seen" onClose={() => setReportOpen(false)} onSubmit={(reason) => api.reportSeen(id, reason, accessToken)} /></SeenOverlay>
   </View>;

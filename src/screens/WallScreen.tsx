@@ -1,3 +1,4 @@
+import { WallRightNowDot } from '../components/WallRightNowDot';
 import { SeenEye } from '../components/SeenEye';
 import { HintAnchor, useFirstTimeHintsBlocked } from '../components/FirstTimeHints';
 import { useScreenActive } from '../components/RetainedTabs';
@@ -66,10 +67,11 @@ function ComposerModal({ onClose, onCreated, session, visible, initialType, init
   const [text, setText] = useState('');
   useEffect(() => { if (visible && initialText) setText(initialText); }, [visible, initialText]);
   const [context, setContext] = useState<string>('Need Help');
-  useEffect(() => { if (visible) { setContext(initialType); setLocation(initialLocation); } }, [visible, initialType, initialLocation]);
+  useEffect(() => { if (visible) { setContext(initialType); setLocation(initialLocation); setPlaceMetadata({ code: '', wallAreaToken: '' }); } }, [visible, initialType, initialLocation]);
   const [topic, setTopic] = useState('');
   const [rightNow, setRightNow] = useState(false);
   const [price, setPrice] = useState('');
+  const [placeMetadata, setPlaceMetadata] = useState({ code: '', wallAreaToken: '' });
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [voice, setVoice] = useState<{ uri: string; waveform: number[] } | null>(null);
   useEffect(() => { if (!visible) setVoiceOpen(false); }, [visible]);
@@ -86,9 +88,9 @@ function ComposerModal({ onClose, onCreated, session, visible, initialType, init
     setBusy(true);
     try {
       const body = new FormData();
-      Object.entries({ text: text.trim(), postType: context, context: '', topic, rightNow: String(rightNow || context === 'Right Now'), location: location.trim(), entityRefs: '[]', ...((context === 'Buy & Sell' || context === 'Offering') && price ? { price } : {}) }).forEach(([key, value]) => body.append(key, value));
+      Object.entries({ text: text.trim(), postType: context, context: '', topic, rightNow: String(rightNow || context === 'Right Now'), location: location.trim(), countryCode: placeMetadata.code, wallAreaToken: placeMetadata.wallAreaToken, entityRefs: '[]', ...((context === 'Buy & Sell' || context === 'Offering') && price ? { price } : {}) }).forEach(([key, value]) => body.append(key, value));
       images.forEach(image => body.append('media', { uri: image.uri, type: image.mimeType || 'image/jpeg', name: image.fileName || 'wall-photo.jpg' } as unknown as Blob));
-      if (voice) { body.append('voice', { uri: voice.uri, name: 'wall-voice.m4a', type: 'audio/mp4' } as unknown as Blob); body.append('waveform', JSON.stringify(voice.waveform)); }
+      if (voice) { body.append('voice', { uri: voice.uri, name: 'wall-voice.m4a', type: 'audio/mp4' } as unknown as Blob); body.append('voiceWaveform', JSON.stringify(voice.waveform)); }
       const { post } = await api.publishWallNote(body, publishKey.current, session.accessToken);
       onCreated(post);
       setText('');
@@ -104,8 +106,8 @@ function ComposerModal({ onClose, onCreated, session, visible, initialType, init
   };
   const pickImages = async () => {
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: 4, quality: .85 });
-      if (!result.canceled) setImages(result.assets.slice(0, 4));
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: 3, quality: .85 });
+      if (!result.canceled) setImages(result.assets.slice(0, 3));
     } catch (error) { Alert.alert('Could not select photos', error instanceof Error ? error.message : 'Please try again.'); }
   };
   const label = context === 'Need Help' ? 'Need help' : context === 'Right Now' ? 'Right now' : context;
@@ -140,7 +142,7 @@ function ComposerModal({ onClose, onCreated, session, visible, initialType, init
         {lifetime ? <View style={compose.lifetime}><Ionicons name="time-outline" size={13} color={colors.faint} /><Text style={compose.lifetimeText}>{lifetime}</Text></View> : null}
         {text.length ? <Text style={compose.counter}>{text.length}/2000</Text> : null}
       </ScrollView>
-      <WallLocationSheet visible={setting === 'place'} value={location} onClose={() => setSetting(null)} onSelect={place => { setLocation(place.label); setSetting(null); }} />
+      <WallLocationSheet visible={setting === 'place'} value={location} onClose={() => setSetting(null)} onSelect={place => { setLocation(place.label); setPlaceMetadata({ code: place.code || '', wallAreaToken: place.wallAreaToken || '' }); setSetting(null); }} />
     </KeyboardAvoidingView></SafeAreaView></SafeAreaProvider>
   </Modal>;
 }
@@ -252,7 +254,7 @@ export function WallScreen({ createIntent, onCreateIntentHandled, onNavigate, se
   const toggle = useCallback((key: string) => setFilters(current => ({ ...current, selected: current.selected.includes(key) ? current.selected.filter(item => item !== key) : [...current.selected, key] })), []);
   const saveView = useCallback(async (next: 'feed' | 'grid') => { const previous = view; setView(next); try { await api.setWallView(next); } catch (reason) { setView(previous); Alert.alert('Could not save view', reason instanceof Error ? reason.message : 'Please retry.'); } }, [view]);
   const edit = async () => { if (!editPost || editing || !editText.trim()) return; setEditing(true); try { updatePost((await api.editFeedPost(editPost, editText.trim())).post); setEditPost(null); } catch (reason) { Alert.alert('Could not edit note', reason instanceof Error ? reason.message : 'Please retry.'); } finally { setEditing(false); } };
-  const needButton = useCallback((item: typeof wallNeeds[number]) => { const selected = filters.selected.includes(item.key); return <Pressable accessibilityRole="button" accessibilityState={{ selected }} key={item.key} onPress={() => toggle(item.key)} style={styles.needItem}><LinearGradient colors={selected ? ['#304356', '#172431'] : ['#292B2D', '#101214']} style={[styles.needCircle, selected && styles.needSelected]}><Ionicons name={item.icon} size={22} color={selected ? colors.blue : '#E5E5E5'} />{item.key === 'right_now' && !activityError && (activity?.counts.right_now || 0) > 0 ? <View style={styles.liveDot} /> : null}</LinearGradient><Text numberOfLines={1} style={[styles.needLabel, selected && styles.activeText]}>{item.label}</Text></Pressable>; }, [filters.selected, activity, activityError, toggle]);
+  const needButton = useCallback((item: typeof wallNeeds[number]) => { const selected = filters.selected.includes(item.key); return <Pressable accessibilityRole="button" accessibilityState={{ selected }} key={item.key} onPress={() => toggle(item.key)} style={styles.needItem}><LinearGradient colors={selected ? ['#304356', '#172431'] : ['#292B2D', '#101214']} style={[styles.needCircle, selected && styles.needSelected]}><Ionicons name={item.icon} size={22} color={selected ? colors.blue : '#E5E5E5'} />{item.key === 'right_now' && !activityError && (activity?.counts.right_now || 0) > 0 ? <WallRightNowDot active={screenActive} /> : null}</LinearGradient><Text numberOfLines={1} style={[styles.needLabel, selected && styles.activeText]}>{item.label}</Text></Pressable>; }, [filters.selected, activity, activityError, toggle, screenActive]);
   const header = useMemo(() => <>
     <View style={styles.wallHeader}><Text style={styles.wallTitle}>Wall</Text><View style={styles.spacer} /><Pressable accessibilityLabel="Search Wall" onPress={() => setSearchOpen(true)} style={styles.headerCircle}><Ionicons name="search-outline" size={21} color={colors.muted} /></Pressable><Pressable accessibilityLabel="Create a note" onPress={() => { loadActivity(); setNeedsPage('picker'); }} style={styles.headerCircle}><Ionicons name="add" size={22} color={colors.muted} /></Pressable></View>
     <Pressable accessibilityLabel="Choose Wall location" onPress={() => setLocationOpen(true)} style={styles.locationButton}><Ionicons name="earth" size={13} color={colors.blue} /><Text style={styles.locationLabel}>{filters.location || 'Worldwide'}</Text><Ionicons name="chevron-down" size={11} color={colors.faint} /></Pressable>

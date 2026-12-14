@@ -1,4 +1,4 @@
-export type SharedNoteCard = { kind?: string; destinationRoute?: string; title?: string; subtitle?: string; eyebrow?: string; authorName?: string; authorAvatar?: string; x?: number; y?: number; scale?: number; variant?: string; originalTranscript?: string };
+export type SharedNoteCard = { kind?: string; destinationRoute?: string; title?: string; subtitle?: string; eyebrow?: string; authorName?: string; authorAvatar?: string; x?: number; y?: number; scale?: number; rotation?: number; frameWidth?: number; frameHeight?: number; variant?: string; originalTranscript?: string };
 export function sharedNoteId(card?: SharedNoteCard | null) {
   if (card?.kind !== 'note') return null;
   return /^\/posts\/([a-zA-Z0-9_-]+)$/.exec(card.destinationRoute || '')?.[1] || null;

@@ -24,5 +24,5 @@ export async function uploadStoryFile(url: string, options: RequestInit, token: 
   const body = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.length, 0));
   let offset = 0;
   for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.length; }
-  return await expoFetch(url, { method: options.method || 'POST', credentials: 'include', body, headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', ...(token ? { Authorization: `Bearer ${token}` } : {}), 'Content-Type': `multipart/form-data; boundary=${boundary}` } }) as unknown as Response;
+  return await expoFetch(url, { method: options.method || 'POST', credentials: 'include', signal: options.signal, body, headers: { ...Object.fromEntries(new Headers(options.headers).entries()), Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-OnlyMe-Client': 'mobile', ...(token ? { Authorization: `Bearer ${token}` } : {}), 'Content-Type': `multipart/form-data; boundary=${boundary}` } }) as unknown as Response;
 }

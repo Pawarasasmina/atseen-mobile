@@ -16,6 +16,7 @@ new Function('require','exports',compiled)(id => {
   if (id === 'react-native-safe-area-context') return { SafeAreaView: 'SafeAreaView', SafeAreaProvider: 'SafeAreaProvider' };
   if (id === '@expo/vector-icons') return { Ionicons: 'Ionicons' };
   if (id === 'expo-location') return { requestForegroundPermissionsAsync: async () => ({ granted: false }) };
+  if (id === '../services/mapTiles') return { cachedMapTile: async uri => uri };
   if (id === '../services/mobileLocations') return { currentMobilePlace: async () => { throw new Error('Location permission denied'); }, searchMobilePlaces: async () => { throw new Error('Search unavailable'); } };
   if (id === '../services/api') return { api: { searchWallLocations: async () => { throw new Error('Search unavailable'); } } };
   if (id === '../theme') return { colors: {} };
@@ -39,5 +40,21 @@ test('business picker excludes Worldwide, keeps popular places after failure and
   await act(async () => done.props.onPress());
   assert.equal(picked.label, '25 Example Road, Colombo');
   assert.equal(picked.kind, 'address');
+  await act(async () => tree.unmount());
+});
+
+
+test('location choices stay drafts until Done and saved values can be removed', async () => {
+  let tree, picked, closed = 0;
+  await act(async () => { tree = Renderer.create(React.createElement(exports.GlobalLocationSheet, { visible: true, value: 'Colombo, Sri Lanka', onClose: () => closed++, onSelect: place => { picked = place; } })); });
+  await act(async () => button(tree, 'Paris').props.onPress());
+  assert.equal(picked, undefined);
+  const done = tree.root.findAllByType('Pressable').find(node => node.findAllByType('Text').some(text => String(text.props.children).startsWith('Done')));
+  await act(async () => done.props.onPress());
+  assert.equal(picked.label, 'Paris, France');
+  assert.equal(closed, 1);
+  await act(async () => button(tree, 'Remove location').props.onPress());
+  assert.equal(picked.label, '');
+  assert.equal(closed, 2);
   await act(async () => tree.unmount());
 });

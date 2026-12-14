@@ -1,0 +1,32 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const ts = require('typescript');
+const React = require('react');
+const { create, act } = require('react-test-renderer');
+global.IS_REACT_ACT_ENVIRONMENT = true;
+const exportsObject = {};
+const source = fs.readFileSync(require('node:path').join(__dirname, '../src/components/SeenInsightsSheet.tsx'), 'utf8');
+const compiled = ts.transpileModule(source, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+new Function('require', 'exports', compiled)(id => {
+  if (id === 'react' || id === 'react/jsx-runtime') return require(id);
+  if (id === 'react-native') return { View: 'View', Text: 'Text', Pressable: 'Pressable', Modal: 'Modal', ScrollView: 'ScrollView', ActivityIndicator: 'ActivityIndicator', StyleSheet: { create: x => x } };
+  if (id === 'react-native-safe-area-context') return { useSafeAreaInsets: () => ({ bottom: 0 }) };
+  if (id === '../services/api') return { api: {} };
+  if (id === '../utils/format') return { compact: x => String(Number(x) || 0) };
+  if (id === '../theme') return { colors: { blue: '#9CCBFF' } };
+  throw new Error(id);
+}, exportsObject);
+test('insights show real metrics, missing completion and seven selectable days', async () => {
+  let tree;
+  await act(async () => { tree = create(React.createElement(exportsObject.SeenInsightsContent, { title: 'My Seen', insights: { totalViews: 42, todayViews: 5, readToEndPercent: null, reactions: 3, weekChangePercent: -10 } })); });
+  const json = JSON.stringify(tree.toJSON());
+  assert.ok(json.includes('Unavailable'));
+  assert.ok(json.includes('Only you see this'));
+  assert.ok(json.includes('42'));
+  const buttons = tree.root.findAllByType('Pressable');
+  assert.equal(buttons.length, 7);
+  await act(async () => { buttons[0].props.onPress(); });
+  assert.equal(tree.root.findAllByType('Pressable')[0].props.accessibilityState.selected, true);
+  await act(async () => tree.unmount());
+});

@@ -29,10 +29,14 @@ test('emoji and key APIs share selections and combine variant and legacy counts'
   assert.equal(presentation.emojiEngagement({ viewerReaction: null }).viewerReaction, '');
 });
 
-test('every shared reaction is accepted by existing story, photo/message, and Wall APIs', async () => {
-  const { isGlobalReaction } = await import('../../backend/src/constants/reactionSet.js');
-  const { isStoryReaction } = await import('../../backend/src/constants/storyReactions.js');
-  const { POST_REACTIONS } = await import('../../backend/src/constants/postConstants.js');
+test('every shared reaction is accepted by existing story, photo/message, and Wall APIs', async context => {
+  const backend = ['../../OnlyMe-backend', '../../backend'].map(folder => path.resolve(__dirname, folder))
+    .find(folder => fs.existsSync(path.join(folder, 'src/constants/reactionSet.js')));
+  if (!backend) { context.skip('The shared backend checkout is not available.'); return; }
+  const moduleUrl = file => require('node:url').pathToFileURL(path.join(backend, 'src/constants', file)).href;
+  const { isGlobalReaction } = await import(moduleUrl('reactionSet.js'));
+  const { isStoryReaction } = await import(moduleUrl('storyReactions.js'));
+  const { POST_REACTIONS } = await import(moduleUrl('postConstants.js'));
   for (const reaction of reactions.seenReactions) {
     assert.ok(isGlobalReaction(reaction.icon), reaction.key);
     assert.ok(isStoryReaction(reaction.icon), reaction.key);

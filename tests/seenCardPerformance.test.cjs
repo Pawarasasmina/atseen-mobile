@@ -34,6 +34,7 @@ function harness(getSeen = async () => ({ publication: {} })) {
     '../utils/seenArrowVisibility': { hideSeenArrows() {}, showSeenArrows() {}, seenArrowsVisible: () => false, subscribeSeenArrows: () => () => {} },
     './SeenMedia': { SeenMedia: 'Media', SeenAudio: 'Audio' }, './SeenPoll': { SeenPoll: 'Poll' },
     './EngagementSheet': { EngagementSheet: 'Engagement' }, './ShareSheet': { ShareSheet: 'Share' },
+    './SeenInsightsSheet': { SeenInsightsSheet: 'Insights' },
     './SeenReactionPicker': { SeenReactionButton: 'ReactionButton' }, './SeenOptionsSheet': { SeenOptionsSheet: 'Options' }, './UniversalReportSheet': { UniversalReportSheet: 'Report' },
   };
   return { ...compile('components/SeenCard.tsx', id => mocks[id] || require(id)), setScreenActive: value => { screenActive = value; }, emit: native.DeviceEventEmitter.emit };

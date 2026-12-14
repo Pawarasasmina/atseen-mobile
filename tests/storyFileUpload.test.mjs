@@ -16,10 +16,13 @@ const form = uri => ({ getParts: () => [{ fieldName: 'image', uri, name: 'wall-s
 test('generated story upload includes binary image, fields, authentication and cookies', async () => {
   let captured;
   globalThis.__storyUploadFetch = async (url, options) => { captured = { url, options }; return Response.json({ data: { story: { id: 'story' } } }); };
-  const result = await uploadStoryFile('http://backend/api/stories', { method: 'POST', body: form('valid') }, 'token');
+  const result = await uploadStoryFile('http://backend/api/stories', { method: 'POST', body: form('valid'), headers: { Origin: 'https://atseen.example' } }, 'token');
   assert.equal(result.status, 200);
   assert.equal(captured.options.credentials, 'include');
   assert.equal(captured.options.headers.Authorization, 'Bearer token');
+  assert.equal(captured.options.headers['X-OnlyMe-Client'], 'mobile');
+  assert.equal(captured.options.headers.origin, 'https://atseen.example');
+  assert.equal(captured.options.headers['X-Requested-With'], 'XMLHttpRequest');
   const boundary = captured.options.headers['Content-Type'].split('boundary=')[1];
   const body = Buffer.from(captured.options.body);
   assert.ok(body.includes(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])));
