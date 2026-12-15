@@ -58,7 +58,7 @@ export function SettingsScreen({ creatorPreview, onCreatorPreviewChange, profile
   const [businessOpen, setBusinessOpen] = useState(false);
   const [privacyNotice, setPrivacyNotice] = useState<{ text: string } | null>(null);
   const [paymentMethodsNotice, setPaymentMethodsNotice] = useState(0);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(initialPanel === 'notifications');
   const [dashboardOpen, setDashboardOpen] = useState(false);
   const [growOpen, setGrowOpen] = useState(false);
   const openSettingsLink = (path: string) => { if (path === '/studio') { setPanel(null); setReturnPanel(null); setDashboardOpen(true); } else if (path === '/grow') setGrowOpen(true); else openWeb(path); };
@@ -152,7 +152,7 @@ export function SettingsScreen({ creatorPreview, onCreatorPreviewChange, profile
   const mainErrors = resources.map((resource, index) => resource.error ? `${['Account', 'Privacy', 'Notifications', 'Blocked users', 'Muted', 'Monetization', 'Wallet', 'Subscriptions'][index]}: ${resource.error}` : '').filter(Boolean);
   const status = (resource: { loading: boolean; error: string; data: unknown }, detail: string) => resource.loading && !resource.data ? 'Loading…' : resource.error ? 'Unable to load · pull down to retry' : detail;
   const panelResource = panel === 'account' || panel === 'language' || panel === 'preferences' ? account : panel === 'monetization' ? monetization : panel === 'notifications' ? notifications : panel === 'blocked' ? blocked : panel === 'muted' ? muted : panel === 'messages' ? privacy : null;
-  const main = panel === null || panel === 'language' || panel === 'account' || panel === 'ownership' || panel === 'edit' || panel === 'direct';
+  const main = panel === 'messages' || panel === null || panel === 'language' || panel === 'account' || panel === 'ownership' || panel === 'edit' || panel === 'direct';
   return <Modal animationType="slide" onRequestClose={goBack}><SafeAreaView style={s.safe}>
     <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={s.body} refreshControl={main || panel === 'monetization' ? <RefreshControl refreshing={resources.some(resource => resource.loading) && resources.some(resource => Boolean(resource.data))} onRefresh={() => { if (!locked.current) void reload(); }} tintColor="#9CCBFF" /> : undefined}>
       <View style={[s.header, { paddingHorizontal: 0 }]}><Pressable accessibilityRole="button" accessibilityLabel={panel ? 'Back to Settings' : 'Back to profile'} disabled={busy} style={s.back} onPress={goBack}><Feather name="chevron-left" size={24} color="#FFF" /></Pressable><Text style={[s.title, { flex: 1 }]}>{main ? 'Settings' : titles[panel]}</Text></View>
@@ -175,7 +175,7 @@ export function SettingsScreen({ creatorPreview, onCreatorPreviewChange, profile
         <Row title="Wallet" detail={!wallet.error && wallet.data?.wallet.balance !== undefined ? <CoinAmount value={wallet.data.wallet.balance} color="rgba(255,255,255,.4)" size={12} /> : status(wallet, 'Balance unavailable')} disabled={busy} onPress={() => setWalletOpen(true)} />
         <Row title="Payment methods" detail={paymentMethodsUnavailable} disabled={busy} onPress={() => { setError(''); setNotice(''); setPaymentMethodsNotice(value => value + 1); }} />
         <Row title="Subscriptions" detail={status(memberships, subscriptionSummary(memberships.data?.items || []))} disabled={busy} onPress={() => setSubscriptionsOpen(true)} />
-        <Section title="Privacy & safety" />
+        <View onLayout={event => { if (initialPanel === 'messages') scroll.current?.scrollTo({y:event.nativeEvent.layout.y,animated:false}); }}><Section title="Privacy & safety" /></View>
         <Toggle prototype title="Activity status" detail="Mutual follows see when you’re active now. Never a time." value={preferences.activityStatus !== false} disabled={privacyDisabled} onChange={value => void savePrivacy('activityStatus', value)} />
         <Toggle prototype title="Read receipts" detail="Blue ticks when you’ve read a message — both ways" value={preferences.readReceipts !== false} disabled={privacyDisabled} onChange={value => void savePrivacy('readReceipts', value)} />
         <Row title="Blocked users" detail={status(blocked, blockedAccounts.length ? `${blockedAccounts.length} blocked` : 'You haven’t blocked anyone')} disabled={busy} onPress={() => setBlockedOpen(true)} />
@@ -211,7 +211,7 @@ export function SettingsScreen({ creatorPreview, onCreatorPreviewChange, profile
     {aboutOpen ? <AboutScreen onClose={() => setAboutOpen(false)} /> : null}
     {businessOpen ? <BusinessBookingsScreen profile={{...profile, profileAccountType: accountType as 'personal' | 'creator' | 'business'}} onClose={() => setBusinessOpen(false)} /> : null}
     {reportOpen ? <ReportProblemScreen onClose={() => setReportOpen(false)} /> : null}
-    {notificationsOpen ? <NotificationSettingsSheet onClose={() => setNotificationsOpen(false)} onSaved={() => { onSaved(); void notifications.reload(); }} /> : null}
+    {notificationsOpen ? <NotificationSettingsSheet onClose={() => { setNotificationsOpen(false); if (panel === 'notifications') setPanel(null); }} onSaved={() => { onSaved(); void notifications.reload(); }} /> : null}
     {panel === 'language' && account.data ? <LanguageSettingsSheet account={account.data} onClose={() => setPanel(null)} onSaved={result => { account.setData(result); setPanel(null); onSaved(); setNotice('Language preference saved'); }} /> : null}
     {panel === 'account' && account.data ? <AccountTypeSheet account={account.data} onClose={() => { setPanel(returnPanel); setReturnPanel(null); }} openWeb={openSettingsLink} onSaved={result => { const next = result.account.profileAccountType; if (next === account.data!.account.profileAccountType) setNotice('Saved'); else if (next === 'personal') setNotice('Switched to Personal account'); account.setData({ ...account.data!, ...result, preferences: account.data!.preferences }); onSaved(); void monetization.reload(); }} /> : null}
     {panel === 'ownership' ? <OwnershipSheet onClose={() => setPanel(null)} onLogout={onLogout} onSaved={changed} openWeb={openWeb} /> : null}

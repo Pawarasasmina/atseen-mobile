@@ -128,7 +128,7 @@ export type DiscoverData = {
 export type ShareRecipient = User & { atSeenActive?: boolean; statusEmoji?: string; id: string; displayName?: string; avatarUrl?: string; isVerified?: boolean; reason?: string };
 export type SharedContentResult = { sent?: { recipientId: string }[]; failed?: { recipientId: string; message: string }[] };
 
-export type WallMedia = { transcript?: string; _id?: string; id?: string; assetId?: string; url?: string; secureUrl?: string; mediaType?: string; type?: string };
+export type WallMedia = { transcriptLanguage?: string; translations?: {language:string;languageName?:string;text:string}[]; transcript?: string; _id?: string; id?: string; assetId?: string; url?: string; secureUrl?: string; mediaType?: string; type?: string };
 export type WallPost = { businessOffer?: boolean; recommendationBatchId?: string;
   reactorPreviews?: User[];
   privateShareCount?: number;

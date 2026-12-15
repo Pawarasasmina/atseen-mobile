@@ -27,3 +27,11 @@ test('licence upload uses private multipart document field without JSON content 
  globalThis.fetch=async(url,options)=>{call={url,options};return Response.json({data:{verification:{status:'PENDING'}}});};
  try{await api.submitBusinessLicence({legalName:'Sample',country:'UAE',licenceNumber:'123',issuingAuthority:'Authority',documentType:'TRADE_LICENCE',expiresAt:'2030-12-31'},{uri:'file:///licence.pdf',name:'licence.pdf',type:'application/pdf'});assert.equal(call.options.headers['Content-Type'],undefined);assert.deepEqual(call.options.body.values[0],['document',{uri:'file:///licence.pdf',name:'licence.pdf',type:'application/pdf'}]);assert.ok(call.options.body.values.some(([key,value])=>key==='expiresAt'&&value==='2030-12-31'));}finally{globalThis.fetch=originalFetch;globalThis.FormData=originalForm;setAccessTokenProvider(null);}
 });
+test('additional settings and appeal routes resolve to native screens',()=>{
+ for(const path of ['/settings/profile','/settings/account','/settings/security','/settings/notifications','/settings/content','/settings/direct-access','/settings/privacy','/settings/support/about']) assert.notEqual(nativeRouteFor(path,'https://example.test').type,'unavailable',path);
+ const route=nativeRouteFor('/appeals/MessageReport/report-1','https://example.test');assert.equal(route.type,'appeal');assert.equal(route.id,'report-1');assert.equal(new URLSearchParams(route.query).get('model'),'MessageReport');
+});
+test('appeal and voice translation API payloads match web contracts',async()=>{
+ const original=globalThis.fetch,calls=[];setAccessTokenProvider(()=> 'mock-token');globalThis.fetch=async(url,options)=>{calls.push([new URL(url).pathname,options.body?JSON.parse(options.body):null]);return Response.json({data:{languages:[],translatedText:'Hola'}});};
+ try{await api.submitModerationAppeal('MessageReport','case','Please review this');await api.getVoiceTranslationLanguages();await api.translateVoiceTranscript('Hello','es','en');assert.deepEqual(calls,[['/api/appeals',{reportModel:'MessageReport',reportId:'case',statement:'Please review this'}],['/api/voice/translation-languages',null],['/api/voice/translate',{text:'Hello',targetLanguage:'es',sourceLanguage:'en'}]]);}finally{globalThis.fetch=original;setAccessTokenProvider(null);}
+});

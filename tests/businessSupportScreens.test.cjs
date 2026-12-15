@@ -13,7 +13,7 @@ function load(file, api, extras = {}) {
     const mock = id => {
       if(id === 'react' || id === 'react/jsx-runtime') return require(id);
       if(id === 'react-native') return native;
-      if(id === 'react-native-safe-area-context') return {SafeAreaView:'SafeAreaView'};
+      if(id === 'react-native-safe-area-context') return {SafeAreaProvider:'SafeAreaProvider',SafeAreaView:'SafeAreaView'};
       if(id === '@expo/vector-icons') return {Feather:'Feather'};
       if(id === '@react-native-community/datetimepicker') return {__esModule:true,default:'DateTimePicker'};
       if(id === 'expo-document-picker') return extras.picker || {getDocumentAsync:async()=>({canceled:true})};
@@ -30,6 +30,15 @@ const button = (tree,label) => tree.root.findAllByType('Pressable').find(node=>c
 async function press(tree,label) { const node=button(tree,label);assert.ok(node,`Button ${label}`);assert.ok(!node.props.disabled,`${label} enabled`);await act(async()=>node.props.onPress());await flush(); }
 async function input(tree,label,value) { await act(async()=>tree.root.findByProps({accessibilityLabel:label}).props.onChangeText(value)); }
 const booking = { _id:'booking', service:'Consultation',business:{_id:'business',username:'shop'},customer:{_id:'customer',username:'maya'},status:'REQUESTED',scheduledAt:'2026-01-01T12:00:00Z',price:150,currency:'LKR' };
+
+test('business and support modal owns its safe area and avoids duplicate automatic scroll insets',async()=>{
+ const {BusinessFlowScreen}=load('BusinessFlowPrimitives',{});let tree;
+ await act(async()=>{tree=create(React.createElement(BusinessFlowScreen,{title:'Bookings',onClose(){}},React.createElement('Text',{},'Content')));});
+ const modal=tree.root.findByType('Modal');assert.equal(modal.props.presentationStyle,'fullScreen');
+ const provider=modal.findByType('SafeAreaProvider');assert.ok(provider.findByType('SafeAreaView'));
+ const scroll=provider.findByType('ScrollView');assert.equal(scroll.props.contentInsetAdjustmentBehavior,'never');assert.equal(scroll.props.automaticallyAdjustKeyboardInsets,false);
+ await act(async()=>tree.unmount());
+});
 
 test('support requests send to admin API, preserve failed drafts, show replies and reopen solved tickets', async()=>{
   const calls=[];let fail=true;
@@ -78,4 +87,15 @@ test('licence picker uploads selected private document and all form details',asy
   for(const label of ['Legal business name','Country','Licence / registration number','Issuing authority']) await input(tree,label,label==='Country'?'UAE':'Sample business');
   await press(tree,'Licence expiry date');await act(async()=>tree.root.findByType('DateTimePicker').props.onChange({type:'set'},new Date('2030-12-31T12:00:00')));await press(tree,'Choose licence document');await press(tree,'Submit for review');
   assert.equal(calls[0][0].expiresAt,'2030-12-31');assert.equal(calls[0][1].type,'application/pdf');assert.equal(saved.status,'PENDING');await act(async()=>tree.unmount());
+});
+test('moderation appeals validate statements, preserve rejected drafts and submit once',async()=>{
+ let attempts=0;const calls=[];const api={submitModerationAppeal:async(...args)=>{attempts++;calls.push(args);if(attempts===1)throw Error('Try again later');}};
+ const {ModerationAppealScreen}=load('ModerationAppealScreen',api);let tree;
+ await act(async()=>{tree=create(React.createElement(ModerationAppealScreen,{model:'MessageReport',reportId:'case-1',onClose(){}}));});
+ assert.equal(button(tree,'Submit appeal').props.disabled,true);await input(tree,'Appeal statement','Please review the missing context');await press(tree,'Submit appeal');assert.match(content(tree.root),/Try again later/);assert.equal(tree.root.findByProps({accessibilityLabel:'Appeal statement'}).props.value,'Please review the missing context');await press(tree,'Submit appeal');assert.match(content(tree.root),/Appeal submitted/);assert.deepEqual(calls[1],['MessageReport','case-1','Please review the missing context']);await act(async()=>tree.unmount());
+});
+test('voice translation uses server language choices and returns translated draft metadata',async()=>{
+ const calls=[];const api={getVoiceTranslationLanguages:async()=>({languages:[{code:'es',name:'Spanish'}]}),transcribeVoiceNote:async()=>({transcript:'A local service',language:'en'}),translateVoiceTranscript:async(...args)=>{calls.push(args);return {translatedText:'Un servicio local'};}};
+ const {VoiceTranslationPanel}=load('../VoiceTranslationPanel',api);let tree,copy;
+ await act(async()=>{tree=create(React.createElement(VoiceTranslationPanel,{audioUri:'file:///voice.m4a',onChange:value=>{copy=value;}}));});await press(tree,'Transcript & translation');await press(tree,'Transcribe recording');await press(tree,'Translate transcript');assert.deepEqual(calls,[['A local service','es','en']]);assert.equal(copy.translations[0].text,'Un servicio local');assert.match(content(tree.root),/Un servicio local/);await act(async()=>tree.unmount());
 });

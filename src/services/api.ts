@@ -198,6 +198,9 @@ async function allArchivePages<T>(load: (page: number) => Promise<{ items: T[]; 
 }
 
 export const api = {
+  submitModerationAppeal: (reportModel: string, reportId: string, statement: string) => request<unknown>('/appeals', {method:'POST',body:JSON.stringify({reportModel,reportId,statement})}),
+  getVoiceTranslationLanguages: () => request<{languages:{code:string;name:string}[]}>('/voice/translation-languages'),
+  translateVoiceTranscript: (text: string, targetLanguage: string, sourceLanguage = '') => request<{translatedText:string;detectedLanguage?:string}>('/voice/translate',{method:'POST',body:JSON.stringify({text,targetLanguage,...(sourceLanguage?{sourceLanguage}:{})})}),
   getSupportTickets: () => request<{ tickets: SupportTicket[] }>('/support/tickets'),
   createSupportTicket: (category: string, text: string) => request<{ ticket: SupportTicket }>('/support/tickets', { method: 'POST', body: JSON.stringify({ category, text }) }),
   replySupportTicket: (id: string, text: string) => request<{ ticket: SupportTicket }>(`/support/tickets/${encodeURIComponent(id)}/messages`, { method: 'POST', body: JSON.stringify({ text }) }),

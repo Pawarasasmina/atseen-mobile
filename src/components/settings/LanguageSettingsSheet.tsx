@@ -1,3 +1,4 @@
+import { setUiLanguage } from '../../i18n/runtime';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
@@ -25,6 +26,7 @@ export function LanguageSettingsSheet({ account, onClose, onSaved }: { account: 
     locked.current = true; setBusy(true); setError('');
     try {
       const result = await api.updateAccountSettings({ preferredLanguage: code });
+      setUiLanguage(code);
       onSaved({ ...account, ...result, account: { ...account.account, ...result.account }, preferences: { ...account.preferences, ...result.preferences } });
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Unable to save your language. Please try again.'); }
     finally { locked.current = false; setBusy(false); }

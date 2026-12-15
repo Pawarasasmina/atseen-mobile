@@ -1,3 +1,5 @@
+import { setUiLanguage } from './src/i18n/runtime';
+import { useUiLanguage } from './src/i18n/primitives';
 import { NativeNavigationSession, NativeNavigationLogout } from './src/components/NativeNavigation';
 import { FirstTimeHintsProvider } from './src/components/FirstTimeHints';
 import { hasFinishedOnboarding } from './src/utils/onboardingRoute';
@@ -42,7 +44,9 @@ const createRoutes: Record<Exclude<CreateTarget, 'note'>, string> = {
 };
 
 export default function App() {
+  useUiLanguage();
   const [session, setSession] = useState<Session | null>(null);
+  useEffect(() => { setUiLanguage((session?.user as {preferredLanguage?:string})?.preferredLanguage); }, [session?.user]);
   const [restoring, setRestoring] = useState(true);
   const [previewingLaunch, setPreviewingLaunch] = useState(isRunningInExpoGo);
   const finishLaunchPreview = useCallback(() => setPreviewingLaunch(false), []);

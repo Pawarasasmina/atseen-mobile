@@ -29,9 +29,13 @@ export function nativeRouteFor(value: string, webBase: string): NativeRoute | nu
   if (editor) return { type: 'edit-experience', id: editor[1], path, query };
   if (path === '/settings' && url.searchParams.has('verification')) return { type: 'verification', path, query };
   if (/^\/studio\/worlds\/[^/]+\/edit$/.test(path)) return { type: 'create-world', id: path.split('/')[3], path, query };
+  const appeal = path.match(/^\/appeals\/(MessageReport|PublicationReport)\/([^/]+)$/);
+  if (appeal) return { type:'appeal', id:appeal[2], path, query: new URLSearchParams({model:appeal[1]}).toString() };
   const exact: Record<string, string> = {
     '/seens': 'feed', '/create/story': 'create-story', '/messages': 'messages', '/profile': 'self', '/wallet': 'wallet', '/wallet/ledger': 'wallet',
     '/grow': 'grow', '/studio': 'dashboard', '/settings': 'settings',
+    '/settings/profile':'settings-edit', '/settings/account':'settings-preferences', '/settings/security':'settings-preferences',
+    '/settings/notifications':'settings-notifications', '/settings/content':'settings-content', '/settings/direct-access':'settings-direct', '/settings/privacy':'settings-privacy', '/settings/support/about':'about',
     '/settings/business': 'business-bookings', '/settings/support/report': 'support-tickets',
     '/settings/monetization': 'monetization', '/settings/support/terms': 'terms',
     '/settings/support/help': 'help', '/create/seen': 'create-seen',

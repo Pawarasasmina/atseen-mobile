@@ -1,3 +1,4 @@
+import { VoiceTranslationPanel, type VoiceCopy } from '../components/VoiceTranslationPanel';
 import { useNativeNavigation } from '../components/NativeNavigation';
 import { WallRightNowDot } from '../components/WallRightNowDot';
 import { SeenEye } from '../components/SeenEye';
@@ -77,6 +78,7 @@ function ComposerModal({ onClose, onCreated, session, visible, initialType, init
   const { openAppLink, nativeDestination } = useNativeNavigation();
   const businessOffer = String(session.user.profileAccountType || session.user.profileType || '').toLowerCase() === 'business' && ['Offering','Buy & Sell'].includes(context);
   const [placeMetadata, setPlaceMetadata] = useState({ code: '', wallAreaToken: '' });
+  const [voiceCopy,setVoiceCopy] = useState<VoiceCopy>({transcript:'',transcriptLanguage:'',translations:[]});
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [voice, setVoice] = useState<{ uri: string; waveform: number[] } | null>(null);
   useEffect(() => { if (!visible) setVoiceOpen(false); }, [visible]);
@@ -95,7 +97,7 @@ function ComposerModal({ onClose, onCreated, session, visible, initialType, init
       const body = new FormData();
       Object.entries({ text: text.trim(), postType: context, context: '', topic, rightNow: String(rightNow || context === 'Right Now'), location: location.trim(), countryCode: placeMetadata.code, wallAreaToken: placeMetadata.wallAreaToken, entityRefs: '[]', ...(businessOffer ? {currency,offerRulesAccepted:String(offerRulesAccepted)} : {}), ...((context === 'Buy & Sell' || context === 'Offering') && price ? { price } : {}) }).forEach(([key, value]) => body.append(key, value));
       images.forEach(image => body.append('media', { uri: image.uri, type: image.mimeType || 'image/jpeg', name: image.fileName || 'wall-photo.jpg' } as unknown as Blob));
-      if (voice) { body.append('voice', { uri: voice.uri, name: 'wall-voice.m4a', type: 'audio/mp4' } as unknown as Blob); body.append('voiceWaveform', JSON.stringify(voice.waveform)); }
+      if (voice) { body.append('voice', { uri: voice.uri, name: 'wall-voice.m4a', type: 'audio/mp4' } as unknown as Blob); body.append('voiceWaveform', JSON.stringify(voice.waveform)); body.append('voiceTranscript',voiceCopy.transcript); body.append('voiceTranscriptLanguage',voiceCopy.transcriptLanguage); body.append('voiceTranslations',JSON.stringify(voiceCopy.translations)); }
       const { post } = await api.publishWallNote(body, publishKey.current, session.accessToken);
       onCreated(post);
       setText('');
@@ -135,7 +137,7 @@ function ComposerModal({ onClose, onCreated, session, visible, initialType, init
         {businessOffer ? <View style={{gap:10,paddingVertical:12}}><TextInput accessibilityLabel="Currency code" editable={!busy} autoCapitalize="characters" maxLength={3} value={currency} onChangeText={value => setCurrency(value.toUpperCase())} placeholder="AED" style={styles.locationInput} /><Pressable accessibilityRole="button" disabled={busy} onPress={() => void openAppLink('/settings/business')}><Text style={styles.searchNotice}>A current business licence must be approved. Verify business ?</Text></Pressable><Pressable accessibilityRole="checkbox" accessibilityState={{checked:offerRulesAccepted,disabled:busy}} disabled={busy} onPress={() => setOfferRulesAccepted(!offerRulesAccepted)} style={{flexDirection:'row',gap:10,padding:8}}><Ionicons name={offerRulesAccepted ? 'checkbox' : 'square-outline'} size={22} color={colors.blue} /><Text style={{flex:1,color:colors.muted,fontSize:12,lineHeight:19}}>I confirm the price includes all required fees, costs and conditions are clear, and this offer contains no misleading claims.</Text></Pressable></View> : null}
         {context === 'Company' || topic === 'Meet people' ? <Text style={compose.safety}>Meet in public places · get to know each other in replies first</Text> : null}
         {images.length ? <ScrollView horizontal contentContainerStyle={compose.photos}>{images.map(image => <Pressable disabled={busy} accessibilityLabel="Remove photo" key={image.uri} onPress={() => setImages(current => current.filter(item => item.uri !== image.uri))}><Image source={{ uri: image.uri }} style={compose.photo} /><View style={compose.remove}><Ionicons name="close" size={14} color={colors.text} /></View></Pressable>)}</ScrollView> : null}
-        {voiceOpen ? <SeenVoiceComment onCancel={() => setVoiceOpen(false)} onError={message => Alert.alert('Voice note', message)} onSend={async (uri, waveform) => { setVoice({ uri, waveform }); setVoiceOpen(false); }} /> : voice ? <View><SeenAudio active={visible} uri={voice.uri} /><Pressable disabled={busy} onPress={() => setVoice(null)}><Text style={styles.searchNotice}>Remove voice note</Text></Pressable></View> : null}
+        {voiceOpen ? <SeenVoiceComment onCancel={() => setVoiceOpen(false)} onError={message => Alert.alert('Voice note', message)} onSend={async (uri, waveform) => { setVoiceCopy({transcript:'',transcriptLanguage:'',translations:[]}); setVoice({ uri, waveform }); setVoiceOpen(false); }} /> : voice ? <View><SeenAudio active={visible} uri={voice.uri} /><VoiceTranslationPanel key={voice.uri} audioUri={voice.uri} onChange={setVoiceCopy} /><Pressable disabled={busy} onPress={() => setVoice(null)}><Text style={styles.searchNotice}>Remove voice note</Text></Pressable></View> : null}
         <View style={compose.tools}><Pressable accessibilityRole="button" accessibilityLabel="Attach photo" disabled={busy} onPress={pickImages} style={compose.tool}><Ionicons name="image-outline" size={19} color={colors.muted} /><Text style={compose.toolText}>Photo</Text></Pressable>{!voice && !voiceOpen ? <Pressable accessibilityRole="button" accessibilityLabel="Record voice note" disabled={busy} onPress={() => setVoiceOpen(true)} style={compose.tool}><Ionicons name="mic-outline" size={19} color={colors.muted} /><Text style={compose.toolText}>Voice</Text></Pressable> : null}</View>
         <View style={compose.settings}>
           <Pressable accessibilityRole="button" accessibilityLabel={`Topic: ${topic || 'Auto'}`} disabled={busy} onPress={() => setSetting(setting === 'topic' ? null : 'topic')} style={compose.cell}><Text style={compose.cellLabel}>TOPIC</Text><View style={compose.valueRow}>{!topic ? <Ionicons name="sparkles-outline" color={colors.blue} size={12} /> : null}<Text numberOfLines={1} style={compose.value}>{topic || 'Auto'}</Text></View></Pressable>
@@ -153,7 +155,7 @@ function ComposerModal({ onClose, onCreated, session, visible, initialType, init
   </Modal>;
 }
 
-export function WallScreen({ createIntent, onCreateIntentHandled, onNavigate, session }: { createIntent?: CreateTarget | null; onCreateIntentHandled?: () => void; onNavigate: (key: MainTab) => void; session: Session }) {
+export function WallScreen({ initialComposeType, createIntent, onCreateIntentHandled, onNavigate, session }: { initialComposeType?: string; createIntent?: CreateTarget | null; onCreateIntentHandled?: () => void; onNavigate: (key: MainTab) => void; session: Session }) {
   const screenActive = useScreenActive();
   const screenActiveRef = useRef(screenActive); screenActiveRef.current = screenActive;
   const [posts, setPosts] = useState<WallPost[]>([]);
@@ -244,7 +246,7 @@ export function WallScreen({ createIntent, onCreateIntentHandled, onNavigate, se
   }, [session.accessToken]);
   useEffect(() => { setLoading(true); setPosts([]); setHasMore(false); load(); return () => { generation.current++; }; }, [load]);
   useEffect(() => { loadExtras(); api.getWallView().then(result => setView(result.view)).catch(() => undefined); }, [loadExtras]);
-  useEffect(() => { if (createIntent === 'note') { setNeedsPage('picker'); onCreateIntentHandled?.(); } }, [createIntent, onCreateIntentHandled]);
+  useEffect(() => { if (createIntent === 'note') { if (initialComposeType === 'Offering') { setComposerType('Offering'); setNeedsPage(null); setComposerOpen(true); } else setNeedsPage('picker'); onCreateIntentHandled?.(); } }, [createIntent, onCreateIntentHandled, initialComposeType]);
   const loadMore = async () => {
     if (!hasMore || paging.current || loading || refreshing) return;
     paging.current = true; setLoadingMore(true);
