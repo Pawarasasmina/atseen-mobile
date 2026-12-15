@@ -16,14 +16,16 @@ const form = uri => ({ getParts: () => [{ fieldName: 'voice', uri, name: 'voice-
 test('voice comment upload includes binary audio, fields, authentication and cookies', async () => {
   let captured;
   globalThis.__voiceUploadFetch = async (url, options) => { captured = { url, options }; return Response.json({ data: { story: { id: 'story' } } }); };
-  const result = await uploadVoiceCommentFile('http://backend/api/publications/seen-id/comments', { method: 'POST', body: form('valid'), headers: { Origin: 'https://atseen.example' } }, 'token');
+  const result = await uploadVoiceCommentFile('http://backend/api/publications/seen-id/comments', { method: 'POST', body: form('valid'), headers: { authorization: 'Bearer stale-token', accept: 'application/json', 'x-requested-with': 'XMLHttpRequest', Origin: 'https://atseen.example' } }, 'token');
   assert.equal(result.status, 200);
   assert.equal(captured.options.credentials, 'include');
-  assert.equal(captured.options.headers.Authorization, 'Bearer token');
-  assert.equal(captured.options.headers['X-OnlyMe-Client'], 'mobile');
+  assert.equal(captured.options.headers.authorization, 'Bearer token');
+  const keys = Object.keys(captured.options.headers).map(key => key.toLowerCase());
+  assert.equal(new Set(keys).size, keys.length, 'headers must not contain case-variant duplicates rejected by Cloudflare');
+  assert.equal(captured.options.headers['x-onlyme-client'], 'mobile');
   assert.equal(captured.options.headers.origin, 'https://atseen.example');
-  assert.equal(captured.options.headers['X-Requested-With'], 'XMLHttpRequest');
-  const boundary = captured.options.headers['Content-Type'].split('boundary=')[1];
+  assert.equal(captured.options.headers['x-requested-with'], 'XMLHttpRequest');
+  const boundary = captured.options.headers['content-type'].split('boundary=')[1];
   const body = Buffer.from(captured.options.body);
   assert.ok(body.includes(Buffer.from([0, 0, 0, 24, 102, 116, 121, 112])));
   assert.ok(body.toString().includes('name="voice"; filename="voice-comment.m4a"'));

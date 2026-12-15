@@ -24,5 +24,13 @@ export async function uploadVoiceCommentFile(url: string, options: RequestInit, 
   const body = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.length, 0));
   let offset = 0;
   for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.length; }
-  return await expoFetch(url, { method: options.method || 'POST', credentials: 'include', signal: options.signal, body, headers: { ...Object.fromEntries(new Headers(options.headers).entries()), Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-OnlyMe-Client': 'mobile', ...(token ? { Authorization: `Bearer ${token}` } : {}), 'Content-Type': `multipart/form-data; boundary=${boundary}` } }) as unknown as Response;
+  // HTTP header names are case-insensitive. Set rather than append so the
+  // production proxy never receives both authorization and Authorization.
+  const headers = new Headers(options.headers);
+  headers.set('Accept', 'application/json');
+  headers.set('X-Requested-With', 'XMLHttpRequest');
+  headers.set('X-OnlyMe-Client', 'mobile');
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  headers.set('Content-Type', `multipart/form-data; boundary=${boundary}`);
+  return await expoFetch(url, { method: options.method || 'POST', credentials: 'include', signal: options.signal, body, headers: Object.fromEntries(headers.entries()) }) as unknown as Response;
 }
