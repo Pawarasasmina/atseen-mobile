@@ -129,7 +129,7 @@ export type ShareRecipient = User & { atSeenActive?: boolean; statusEmoji?: stri
 export type SharedContentResult = { sent?: { recipientId: string }[]; failed?: { recipientId: string; message: string }[] };
 
 export type WallMedia = { transcript?: string; _id?: string; id?: string; assetId?: string; url?: string; secureUrl?: string; mediaType?: string; type?: string };
-export type WallPost = { recommendationBatchId?: string;
+export type WallPost = { businessOffer?: boolean; recommendationBatchId?: string;
   reactorPreviews?: User[];
   privateShareCount?: number;
   postType?: string;

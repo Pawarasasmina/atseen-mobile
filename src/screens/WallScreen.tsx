@@ -1,3 +1,4 @@
+import { useNativeNavigation } from '../components/NativeNavigation';
 import { WallRightNowDot } from '../components/WallRightNowDot';
 import { SeenEye } from '../components/SeenEye';
 import { HintAnchor, useFirstTimeHintsBlocked } from '../components/FirstTimeHints';
@@ -71,6 +72,10 @@ function ComposerModal({ onClose, onCreated, session, visible, initialType, init
   const [topic, setTopic] = useState('');
   const [rightNow, setRightNow] = useState(false);
   const [price, setPrice] = useState('');
+  const [currency, setCurrency] = useState('AED');
+  const [offerRulesAccepted, setOfferRulesAccepted] = useState(false);
+  const { openAppLink, nativeDestination } = useNativeNavigation();
+  const businessOffer = String(session.user.profileAccountType || session.user.profileType || '').toLowerCase() === 'business' && ['Offering','Buy & Sell'].includes(context);
   const [placeMetadata, setPlaceMetadata] = useState({ code: '', wallAreaToken: '' });
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [voice, setVoice] = useState<{ uri: string; waveform: number[] } | null>(null);
@@ -83,19 +88,19 @@ function ComposerModal({ onClose, onCreated, session, visible, initialType, init
   const [setting, setSetting] = useState<'topic' | 'place' | null>(null);
   useEffect(() => { if (!visible) setSetting(null); }, [visible]);
   const submit = async () => {
-    if ((!text.trim() && !voice) || voiceOpen || lock.current) return;
+    if ((!text.trim() && !voice) || voiceOpen || lock.current || (businessOffer && (!offerRulesAccepted || !Number.isSafeInteger(Number(price)) || Number(price) <= 0 || !/^[A-Z]{3}$/.test(currency)))) return;
     lock.current = true;
     setBusy(true);
     try {
       const body = new FormData();
-      Object.entries({ text: text.trim(), postType: context, context: '', topic, rightNow: String(rightNow || context === 'Right Now'), location: location.trim(), countryCode: placeMetadata.code, wallAreaToken: placeMetadata.wallAreaToken, entityRefs: '[]', ...((context === 'Buy & Sell' || context === 'Offering') && price ? { price } : {}) }).forEach(([key, value]) => body.append(key, value));
+      Object.entries({ text: text.trim(), postType: context, context: '', topic, rightNow: String(rightNow || context === 'Right Now'), location: location.trim(), countryCode: placeMetadata.code, wallAreaToken: placeMetadata.wallAreaToken, entityRefs: '[]', ...(businessOffer ? {currency,offerRulesAccepted:String(offerRulesAccepted)} : {}), ...((context === 'Buy & Sell' || context === 'Offering') && price ? { price } : {}) }).forEach(([key, value]) => body.append(key, value));
       images.forEach(image => body.append('media', { uri: image.uri, type: image.mimeType || 'image/jpeg', name: image.fileName || 'wall-photo.jpg' } as unknown as Blob));
       if (voice) { body.append('voice', { uri: voice.uri, name: 'wall-voice.m4a', type: 'audio/mp4' } as unknown as Blob); body.append('voiceWaveform', JSON.stringify(voice.waveform)); }
       const { post } = await api.publishWallNote(body, publishKey.current, session.accessToken);
       onCreated(post);
       setText('');
       setLocation('');
-      setImages([]); setVoice(null); setVoiceOpen(false); setPrice(''); setTopic(''); setRightNow(false);
+      setImages([]); setVoice(null); setVoiceOpen(false); setPrice(''); setOfferRulesAccepted(false); setTopic(''); setRightNow(false);
       publishKey.current = `wall-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     } catch (error) {
       Alert.alert('Could not publish', error instanceof Error ? error.message : 'Please try again.');
@@ -115,7 +120,7 @@ function ComposerModal({ onClose, onCreated, session, visible, initialType, init
   const live = rightNow || context === 'Right Now';
   const days = ({ Company: 7, 'Need Help': 7, 'Looking for': 14, Question: 30, 'Buy & Sell': 30, Offering: 30 } as Record<string, number>)[context];
   const lifetime = live ? 'Live for 24 hours, then it disappears' : context === 'Recommendation' ? 'On the Wall for 3 months · we’ll ask if it’s still true' : context === 'Event' ? 'On the Wall for 7 days, then it ends' : days ? `On the Wall for ${days} days · we’ll check with you before it ends` : '';
-  const canPost = !busy && !voiceOpen && Boolean(text.trim() || voice);
+  const canPost = !busy && !voiceOpen && Boolean(text.trim() || voice) && (!businessOffer || (offerRulesAccepted && Number.isSafeInteger(Number(price)) && Number(price) > 0 && /^[A-Z]{3}$/.test(currency)));
   return <Modal animationType="slide" visible={visible} onRequestClose={() => { if (!busy) onClose(); }}>
     <SafeAreaProvider><SafeAreaView style={compose.safe}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={compose.fill}>
       <View style={compose.header}>
@@ -126,7 +131,8 @@ function ComposerModal({ onClose, onCreated, session, visible, initialType, init
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={compose.body}>
         <View style={compose.identity}><Avatar size={38} user={session.user} /><View style={compose.fill}><Text numberOfLines={1} style={compose.name}>{session.user.username ? `@${session.user.username.replace(/^@/, '')}` : userName(session.user)}</Text><Text numberOfLines={1} style={compose.meta}><Text style={compose.category}>{label}</Text> · {location || 'Worldwide'}</Text></View></View>
         <TextInput accessibilityLabel="Note text" editable={!busy} maxLength={2000} multiline onChangeText={setText} placeholder={prompts[context] || 'What do you want to share?'} placeholderTextColor="rgba(255,255,255,.4)" style={compose.input} value={text} />
-        {(context === 'Buy & Sell' || context === 'Offering') ? <TextInput accessibilityLabel="Price (optional)" editable={!busy} keyboardType="decimal-pad" maxLength={11} onChangeText={setPrice} placeholder="Price (optional)" placeholderTextColor={colors.faint} style={styles.locationInput} value={price} /> : null}
+        {(context === 'Buy & Sell' || context === 'Offering') ? <TextInput accessibilityLabel={businessOffer ? 'Total price including fees' : 'Price (optional)'} editable={!busy} keyboardType="decimal-pad" maxLength={11} onChangeText={setPrice} placeholder={businessOffer ? "Total price including fees" : "Price (optional)"} placeholderTextColor={colors.faint} style={styles.locationInput} value={price} /> : null}
+        {businessOffer ? <View style={{gap:10,paddingVertical:12}}><TextInput accessibilityLabel="Currency code" editable={!busy} autoCapitalize="characters" maxLength={3} value={currency} onChangeText={value => setCurrency(value.toUpperCase())} placeholder="AED" style={styles.locationInput} /><Pressable accessibilityRole="button" disabled={busy} onPress={() => void openAppLink('/settings/business')}><Text style={styles.searchNotice}>A current business licence must be approved. Verify business ?</Text></Pressable><Pressable accessibilityRole="checkbox" accessibilityState={{checked:offerRulesAccepted,disabled:busy}} disabled={busy} onPress={() => setOfferRulesAccepted(!offerRulesAccepted)} style={{flexDirection:'row',gap:10,padding:8}}><Ionicons name={offerRulesAccepted ? 'checkbox' : 'square-outline'} size={22} color={colors.blue} /><Text style={{flex:1,color:colors.muted,fontSize:12,lineHeight:19}}>I confirm the price includes all required fees, costs and conditions are clear, and this offer contains no misleading claims.</Text></Pressable></View> : null}
         {context === 'Company' || topic === 'Meet people' ? <Text style={compose.safety}>Meet in public places · get to know each other in replies first</Text> : null}
         {images.length ? <ScrollView horizontal contentContainerStyle={compose.photos}>{images.map(image => <Pressable disabled={busy} accessibilityLabel="Remove photo" key={image.uri} onPress={() => setImages(current => current.filter(item => item.uri !== image.uri))}><Image source={{ uri: image.uri }} style={compose.photo} /><View style={compose.remove}><Ionicons name="close" size={14} color={colors.text} /></View></Pressable>)}</ScrollView> : null}
         {voiceOpen ? <SeenVoiceComment onCancel={() => setVoiceOpen(false)} onError={message => Alert.alert('Voice note', message)} onSend={async (uri, waveform) => { setVoice({ uri, waveform }); setVoiceOpen(false); }} /> : voice ? <View><SeenAudio active={visible} uri={voice.uri} /><Pressable disabled={busy} onPress={() => setVoice(null)}><Text style={styles.searchNotice}>Remove voice note</Text></Pressable></View> : null}
@@ -143,7 +149,7 @@ function ComposerModal({ onClose, onCreated, session, visible, initialType, init
         {text.length ? <Text style={compose.counter}>{text.length}/2000</Text> : null}
       </ScrollView>
       <WallLocationSheet visible={setting === 'place'} value={location} onClose={() => setSetting(null)} onSelect={place => { setLocation(place.label); setPlaceMetadata({ code: place.code || '', wallAreaToken: place.wallAreaToken || '' }); setSetting(null); }} />
-    </KeyboardAvoidingView></SafeAreaView></SafeAreaProvider>
+    </KeyboardAvoidingView>{nativeDestination}</SafeAreaView></SafeAreaProvider>
   </Modal>;
 }
 

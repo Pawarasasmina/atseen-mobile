@@ -57,6 +57,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
+    "test:business-support": "node --import ./tests/register-api-loader.mjs --test tests/businessSupportApi.test.mjs tests/businessSupportScreens.test.cjs",
     "test:activity": "node --test tests/activity.test.mjs tests/activityScreen.test.cjs tests/moduleCycles.test.mjs",
     "test:onboarding": "node --test tests/onboardingApi.test.mjs tests/welcomeCarousel.test.mjs tests/resumeOnboarding.test.mjs tests/onboardingStorage.test.mjs tests/registration.test.mjs",
     "test:tabs": "node scripts/test-retained-tabs.cjs",

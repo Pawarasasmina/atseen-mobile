@@ -1,0 +1,8 @@
+import { useState } from 'react';
+import { Platform, Pressable, Text } from 'react-native';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import { f } from './BusinessFlowPrimitives';
+export function BusinessDateField({ label, value, onChange, time = false, disabled = false }: { label: string; value: Date | null; onChange: (value: Date) => void; time?: boolean; disabled?: boolean }) {
+  const [mode, setMode] = useState<'date' | 'time' | null>(null);
+  return <><Text style={f.label}>{label}</Text><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} style={f.dateButton} onPress={() => setMode('date')}><Text style={f.text}>{value ? time ? value.toLocaleString() : value.toLocaleDateString() : 'Choose a date'}</Text></Pressable>{time ? <Pressable accessibilityRole="button" accessibilityLabel="Choose booking time" disabled={disabled} style={f.dateButton} onPress={() => setMode('time')}><Text style={f.blue}>Choose time</Text></Pressable> : null}{mode ? <><DateTimePicker value={value || new Date(Date.now() + 86400000)} mode={mode} minimumDate={mode === 'date' ? new Date() : undefined} themeVariant="dark" display={Platform.OS === 'ios' ? 'spinner' : 'default'} onChange={(event, chosen) => { if (Platform.OS !== 'ios') setMode(null); if (event.type !== 'dismissed' && chosen) { const next = new Date(value || Date.now() + 86400000); if (mode === 'date') next.setFullYear(chosen.getFullYear(), chosen.getMonth(), chosen.getDate()); else next.setHours(chosen.getHours(), chosen.getMinutes(), 0, 0); onChange(next); } }} />{Platform.OS === 'ios' ? <Pressable accessibilityRole="button" onPress={() => setMode(null)} style={f.dateButton}><Text style={f.blue}>Done</Text></Pressable> : null}</> : null}</>;
+}

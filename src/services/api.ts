@@ -1,3 +1,4 @@
+import type { SupportTicket, BusinessVerification, Booking, LicenceDetails } from './businessSupportTypes';
 import type { ChapterBlock, Conversation, DirectAccessWindow, DiscoverData, DreamData, Engagement, ExperiencePublication, Message, MessageGroup, ProfileViewers, PublicationMedia, SawYouToday, Seen, SeenBlock, SeenChapter, SeenMedia, Session, SharedContentResult, ShareRecipient, StoryGroup, UnifiedProfile, User, WallComment, WallPost, WallStoriesData, WorldManagement, WorldPricing } from '../types';
 import { RequestTimeoutError, withRequestTimeout } from '../utils/requestTimeout';
 
@@ -197,6 +198,15 @@ async function allArchivePages<T>(load: (page: number) => Promise<{ items: T[]; 
 }
 
 export const api = {
+  getSupportTickets: () => request<{ tickets: SupportTicket[] }>('/support/tickets'),
+  createSupportTicket: (category: string, text: string) => request<{ ticket: SupportTicket }>('/support/tickets', { method: 'POST', body: JSON.stringify({ category, text }) }),
+  replySupportTicket: (id: string, text: string) => request<{ ticket: SupportTicket }>(`/support/tickets/${encodeURIComponent(id)}/messages`, { method: 'POST', body: JSON.stringify({ text }) }),
+  getBusinessVerification: () => request<{ verification: BusinessVerification | null }>('/business/verification'),
+  submitBusinessLicence: (details: LicenceDetails, file: PickedUpload) => request<{ verification: BusinessVerification }>('/business/verification', { method: 'POST', body: uploadForm(file, details, 'document') }),
+  getBusinessBookings: () => request<{ items: Booking[] }>('/business/bookings'),
+  requestBusinessBooking: (offerId: string, scheduledAt: string) => request<{ item: Booking }>('/business/bookings', { method: 'POST', body: JSON.stringify({ offerId, scheduledAt }) }),
+  updateBusinessBooking: (id: string, status: 'CONFIRMED' | 'COMPLETED' | 'CANCELLED') => request<{ item: Booking }>(`/business/bookings/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  disputeBusinessBooking: (id: string, reason: string) => request<{ item: Booking }>(`/business/bookings/${encodeURIComponent(id)}/dispute`, { method: 'POST', body: JSON.stringify({ reason }) }),
   updateBusinessContact: (kind: 'call' | 'directions' | 'website', value: string) => request<{ businessContact: NonNullable<UnifiedProfile['profile']['businessContact']> }>('/profile/me/business-contact', { method: 'PATCH', body: JSON.stringify({ kind, value }) }),
   exchangeMobileGoogle: (code: string, verifier: string) => request<Session>('/auth/google/mobile-exchange', { method: 'POST', body: JSON.stringify({ code, verifier }) }, '', false),
   saveDeviceLogin: (token: string) => request<{ token: string }>('/auth/saved-login', { method: 'POST', body: '{}' }, token),

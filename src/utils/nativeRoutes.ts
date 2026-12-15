@@ -32,6 +32,7 @@ export function nativeRouteFor(value: string, webBase: string): NativeRoute | nu
   const exact: Record<string, string> = {
     '/seens': 'feed', '/create/story': 'create-story', '/messages': 'messages', '/profile': 'self', '/wallet': 'wallet', '/wallet/ledger': 'wallet',
     '/grow': 'grow', '/studio': 'dashboard', '/settings': 'settings',
+    '/settings/business': 'business-bookings', '/settings/support/report': 'support-tickets',
     '/settings/monetization': 'monetization', '/settings/support/terms': 'terms',
     '/settings/support/help': 'help', '/create/seen': 'create-seen',
     '/create/premium-world': 'create-world', '/create/world': 'create-world',

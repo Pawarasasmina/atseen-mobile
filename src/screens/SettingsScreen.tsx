@@ -1,3 +1,4 @@
+import { BusinessBookingsScreen } from '../components/settings/BusinessBookingsScreen';
 import { useNativeNavigation } from '../components/NativeNavigation';
 import { professionalAccount } from '../utils/professionalAccount';
 import { WalletScreen } from '../components/settings/WalletScreen';
@@ -54,6 +55,7 @@ export function SettingsScreen({ creatorPreview, onCreatorPreviewChange, profile
   const [termsOpen, setTermsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [businessOpen, setBusinessOpen] = useState(false);
   const [privacyNotice, setPrivacyNotice] = useState<{ text: string } | null>(null);
   const [paymentMethodsNotice, setPaymentMethodsNotice] = useState(0);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -157,6 +159,7 @@ export function SettingsScreen({ creatorPreview, onCreatorPreviewChange, profile
       {main ? <>
         <Section title="Account" />
         <Row title="Account type" detail={status(account, `${accountName}${category ? ` · ${category}` : ''}`)} disabled={busy || !account.data || Boolean(account.error)} onPress={() => setPanel('account')} />
+        <Row title="Business & bookings" detail="Business licence review, bookings and booking disputes" disabled={busy} onPress={() => setBusinessOpen(true)} />
         <Row title="Account ownership and control" detail="Deactivate or delete" disabled={busy} onPress={() => setPanel('ownership')} />
         <Row title="Monetization" detail={status(monetization, monetization.data?.enabled ? `Gifts and Dream on · ${monetization.data.payoutsReady ? 'payouts ready' : 'set up payouts'}` : 'Off · complete eligibility')} disabled={busy || !monetization.data || Boolean(monetization.error)} onPress={() => setPanel('monetization')} />
         {professional ? <Row title="Verification" detail={profile.verified ? 'Verified · reviewed by @seen' : 'Identity review by the @seen team'} disabled={busy} onPress={() => setVerificationView('verify')} /> : null}
@@ -206,7 +209,8 @@ export function SettingsScreen({ creatorPreview, onCreatorPreviewChange, profile
     {helpOpen ? <HelpCenterScreen onClose={() => setHelpOpen(false)} /> : null}
     {termsOpen ? <TermsPrivacyScreen onClose={() => setTermsOpen(false)} /> : null}
     {aboutOpen ? <AboutScreen onClose={() => setAboutOpen(false)} /> : null}
-    {reportOpen ? <ReportProblemScreen onClose={() => setReportOpen(false)} onSent={() => { setReportOpen(false); setPrivacyNotice({ text: 'Sent ✓' }); }} /> : null}
+    {businessOpen ? <BusinessBookingsScreen profile={{...profile, profileAccountType: accountType as 'personal' | 'creator' | 'business'}} onClose={() => setBusinessOpen(false)} /> : null}
+    {reportOpen ? <ReportProblemScreen onClose={() => setReportOpen(false)} /> : null}
     {notificationsOpen ? <NotificationSettingsSheet onClose={() => setNotificationsOpen(false)} onSaved={() => { onSaved(); void notifications.reload(); }} /> : null}
     {panel === 'language' && account.data ? <LanguageSettingsSheet account={account.data} onClose={() => setPanel(null)} onSaved={result => { account.setData(result); setPanel(null); onSaved(); setNotice('Language preference saved'); }} /> : null}
     {panel === 'account' && account.data ? <AccountTypeSheet account={account.data} onClose={() => { setPanel(returnPanel); setReturnPanel(null); }} openWeb={openSettingsLink} onSaved={result => { const next = result.account.profileAccountType; if (next === account.data!.account.profileAccountType) setNotice('Saved'); else if (next === 'personal') setNotice('Switched to Personal account'); account.setData({ ...account.data!, ...result, preferences: account.data!.preferences }); onSaved(); void monetization.reload(); }} /> : null}
